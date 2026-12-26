@@ -8,7 +8,12 @@ import { adminClient, guard } from './_lib/supabase.js';
 //   B2_BUCKET_ID       - the bucket's ID (Backblaze console -> bucket details)
 //   B2_BUCKET_NAME     - the bucket's name
 //
+<<<<<<< HEAD
 // The bucket can stay private: photos are shown through /api/photo.
+=======
+// The bucket must be set to "public" so the returned URL loads directly in
+// <img> tags without extra authorization.
+>>>>>>> 6480a62eba34c56bcd432876488f2e4ae467fb47
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10 MB safety cap, matches the app's own photo size limit
 
@@ -96,7 +101,12 @@ export default async function handler(req, res) {
     }
     const uploaded = await uploadRes.json();
 
+<<<<<<< HEAD
     res.status(200).json({ url: `/api/photo?f=${uploaded.fileName}` });
+=======
+    const publicUrl = `${auth.downloadUrl}/file/${B2_BUCKET_NAME}/${uploaded.fileName}`;
+    res.status(200).json({ url: publicUrl });
+>>>>>>> 6480a62eba34c56bcd432876488f2e4ae467fb47
   } catch (err) {
     console.error('b2-upload error:', err);
     res.status(500).json({ error: 'Unexpected error while uploading the photo.' });
