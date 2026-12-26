@@ -48,7 +48,10 @@ export default async function handler(req, res) {
   }
   if (action === 'models') return res.status(200).json(await listModels(saved));
   if (action === 'chat') {
-    const result = await adminChat(saved, Array.isArray(history) ? history : [], activity || []);
+    const { data: rows, error: countError } = await db.from('profiles').select('status, gender:data->>gender');
+    const count = (key) => (rows || []).reduce((all, r) => ({ ...all, [r[key] || 'unknown']: (all[r[key] || 'unknown'] || 0) + 1 }), {});
+    const stats = countError ? null : { totalProfiles: rows.length, byStatus: count('status'), byGender: count('gender') };
+    const result = await adminChat(saved, Array.isArray(history) ? history : [], activity || [], stats);
     if (result.rules) await db.from('admin_settings').upsert({ id: 'ai', data: { ...saved, instructions: result.rules, key: row?.data?.key || '' } });
     return res.status(200).json(result);
   }
