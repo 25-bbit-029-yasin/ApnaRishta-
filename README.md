@@ -1,4 +1,5 @@
 <<<<<<< HEAD
+<<<<<<< HEAD
 # Apna Rishta
 
 ## A) Local test (koi account ya key nahi chahiye)
@@ -77,3 +78,6 @@ No database change is needed for this step.
 =======
 # ApnaRishta-
 >>>>>>> 268356ac7700609dd8ee64ec805e1206dc33e285
+=======
+# ApnaRishta-
+>>>>>>> 5affd10fd8c78abc13bf6bf4e6bd7ec6f7baa663
