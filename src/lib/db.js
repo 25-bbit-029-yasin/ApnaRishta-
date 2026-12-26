@@ -19,13 +19,9 @@ export const writeLocalProfiles = (list) => {
   }
 };
 
-<<<<<<< HEAD
 // photos saved earlier with a direct bucket link are shown through the server too
 const viaServer = (url) => String(url || '').replace(/^https:\/\/[^/]+\.backblazeb2\.com\/file\/[^/]+\/(profile-photos\/.+)$/, '/api/photo?f=$1');
 const fromRow = (row) => ({ ...(row.data || {}), photoUrl: viaServer(row.data?.photoUrl), id: row.id, status: row.status, isDemo: row.is_demo });
-=======
-const fromRow = (row) => ({ ...(row.data || {}), id: row.id, status: row.status, isDemo: row.is_demo });
->>>>>>> 6480a62eba34c56bcd432876488f2e4ae467fb47
 
 // Public list. Email and mobile are NOT part of it - they live in a private table.
 export async function fetchProfiles() {
