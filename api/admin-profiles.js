@@ -1,4 +1,6 @@
 import { verifyAdminToken } from './_lib/adminToken.js';
+import { removePhoto } from './_lib/b2.js';
+import { deletedList, recordDeleted } from './_lib/deleted.js';
 import { adminClient, guard } from './_lib/supabase.js';
 import { checkSite } from '../src/lib/site.js';
 
@@ -21,6 +23,7 @@ export default async function handler(req, res) {
     if (profiles.error || contacts.error) return fail(profiles.error || contacts.error);
     const byId = Object.fromEntries(contacts.data.map((c) => [c.id, c]));
     return res.status(200).json({
+      deleted: await deletedList(db),
       profiles: profiles.data.map((row) => ({
         ...row.data, id: row.id, status: row.status, isDemo: row.is_demo,
         email: byId[row.id]?.email || '', mobile: byId[row.id]?.mobile || '',
@@ -43,9 +46,12 @@ export default async function handler(req, res) {
   if (!profileId) return res.status(400).json({ error: 'Missing profileId.' });
 
   if (action === 'delete') {
+    const { data: row } = await db.from('profiles').select('data').eq('id', profileId).maybeSingle();
+    if (row) await removePhoto(db, profileId, row.data?.photoUrl);
     const { error } = await db.from('profiles').delete().eq('id', profileId);
     if (error) return fail(error);
     await db.auth.admin.deleteUser(profileId); // sample rows have no login account
+    if (row) await recordDeleted(db, profileId, row.data, 'admin');
     return res.status(200).json({ ok: true });
   }
 

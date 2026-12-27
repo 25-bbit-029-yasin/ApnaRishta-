@@ -1,3 +1,4 @@
+import { accountAction } from './lib/account.js';
 import { word, marriageInfo } from './lib/words.js';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { StoryCards, AdminStories, storyFlags } from './stories.jsx';
@@ -184,6 +185,10 @@ export default function App() {
     saveSite({ ...site, stories });
   };
   const [loginPrefill, setLoginPrefill] = useState('');
+  const [deletedMembers, setDeletedMembers] = useState([]);
+  const [closing, setClosing] = useState(false); // the delete-account panel is open
+  const [closePassword, setClosePassword] = useState('');
+  const [accountBusy, setAccountBusy] = useState(false);
   const [memberSearch, setMemberSearch] = useState('');
   const [adminTab, setAdminTab] = useState('dashboard');
   const [memberPage, setMemberPage] = useState(1);
@@ -287,6 +292,7 @@ export default function App() {
         notify('Admin session expired. Please log in again.', 'error');
       } else {
         setProfiles(r.profiles);
+        setDeletedMembers(r.deleted || []);
       }
     });
   }, []);
@@ -422,6 +428,35 @@ export default function App() {
     setCurrentUser({ ...saved, role: 'user' });
     setProfiles((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
     notify(change.reopenRequest ? word(lang, 'sent') : t.msgUpdated);
+  };
+
+  const toggleActive = async () => {
+    const off = currentUser.status !== 'deactivated';
+    if (off && !window.confirm(word(lang, 'offConfirm'))) return;
+    setAccountBusy(true);
+    const result = await accountAction(off ? 'deactivate' : 'activate', currentUser.id);
+    setAccountBusy(false);
+    if (result.error) return notify(result.error, 'error');
+    const status = off ? 'deactivated' : 'approved';
+    setCurrentUser((u) => ({ ...u, status }));
+    setProfiles((prev) => prev.map((p) => (p.id === currentUser.id ? { ...p, status } : p)));
+    notify(word(lang, off ? 'offDone' : 'onDone'));
+  };
+
+  const deleteAccount = async (e) => {
+    e.preventDefault();
+    setAccountBusy(true);
+    const result = await accountAction('delete', currentUser.id, closePassword);
+    setAccountBusy(false);
+    if (result.error) return notify(result.error === 'wrongPassword' ? t.errWrongPass : result.error, 'error');
+    const gone = currentUser.id;
+    await logoutMember();
+    setClosing(false);
+    setClosePassword('');
+    setCurrentUser(null);
+    setProfiles((prev) => prev.filter((p) => p.id !== gone));
+    setActiveView('home');
+    notify(word(lang, 'deleted'));
   };
 
   // the ready-made first message is shown in the reader's own language
@@ -1683,19 +1718,19 @@ export default function App() {
               <div className="text-center space-y-1.5">
                 <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="Apna Rishta" className="w-20 h-20 mx-auto rounded-3xl shadow-[0_10px_24px_rgba(111,71,87,0.35)]" />
                 <h1 className="text-2xl font-bold text-[#493B42] pt-1">{t.loginTitle}</h1>
-                <p className="text-xs text-[#493B42]/70">{t.loginSubtitle}</p>
+                <p className="text-xs text-[#493B42]/70">{word(lang, 'loginHint')}</p>
               </div>
 
               <form onSubmit={handleLoginSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold mb-1.5">{t.loginIdentifierLabel}</label>
+                  <label className="block text-xs font-semibold mb-1.5">{t.fEmail}</label>
                   <input
-                    type="text"
+                    type="email"
                     dir="ltr"
                     required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="name@example.com / +92 300 1234567"
+                    placeholder="name@example.com"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFFAFC] border border-[#E8C9D5] text-sm focus:outline-none focus:ring-2 focus:ring-[#E8C9D5]"
                   />
                 </div>
@@ -2747,6 +2782,28 @@ export default function App() {
                   </button>
                 </div>
 
+                <div data-account className="rounded-3xl bg-white border border-[#E8C9D5] p-4 space-y-3">
+                  {currentUser.status === 'deactivated' && <p className="text-sm font-semibold text-amber-800">{word(lang, 'offDone')}</p>}
+                  <div className="flex flex-wrap gap-2">
+                    <button onClick={() => setDashEditing(true)} className="flex-1 min-w-[10rem] py-2.5 rounded-xl border border-[#E8C9D5] text-sm font-bold">{t.editProfile}</button>
+                    <button data-deactivate onClick={toggleActive} disabled={accountBusy || currentUser.status === 'blocked'} className="flex-1 min-w-[10rem] py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm font-bold disabled:opacity-50">
+                      {word(lang, currentUser.status === 'deactivated' ? 'activate' : 'deactivate')}
+                    </button>
+                    <button data-delete-account onClick={() => { setClosing((v) => !v); setClosePassword(''); }} className="flex-1 min-w-[10rem] py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-bold">{word(lang, 'deleteAccount')}</button>
+                  </div>
+                  {closing && (
+                    <form onSubmit={deleteAccount} className="space-y-2 p-3 rounded-2xl bg-rose-50 border border-rose-200 text-sm">
+                      <p className="font-bold text-rose-800">{word(lang, 'deleteSure')}</p>
+                      <p>{word(lang, 'deleteInfo')}</p>
+                      <input type="password" dir="ltr" required autoComplete="current-password" aria-label={t.passwordLabel} placeholder={t.passwordLabel} value={closePassword} onChange={(e) => setClosePassword(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-white border border-rose-200" />
+                      <div className="flex gap-2">
+                        <button type="submit" disabled={accountBusy} className="px-4 py-2 rounded-xl bg-rose-700 text-white font-bold disabled:opacity-50">{word(lang, 'deleteYes')}</button>
+                        <button type="button" onClick={() => setClosing(false)} className="px-4 py-2 rounded-xl bg-white border border-[#E8C9D5]">{word(lang, 'cancel')}</button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+
                 <button data-done-btn onClick={toggleRishtaDone}
                   className={`w-full py-3.5 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 border transition ${currentUser.rishtaDone ? 'bg-white border-emerald-300 text-emerald-800' : 'bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white shadow-lg'}`}>
                   <CheckCircle2 className="w-5 h-5" /> {currentUser.rishtaDone ? (currentUser.reopenRequest ? word(lang, 'waiting') : word(lang, 'ask')) : t.doneBtn}
@@ -2805,7 +2862,7 @@ export default function App() {
                   setAdminName(username);
                   setAdminToken(token);
                   setAdminUnlocked(true);
-                  if (!LOCAL_MODE) adminAction(token, 'list').then((r) => (r.error ? notify(r.error, 'error') : setProfiles(r.profiles)));
+                  if (!LOCAL_MODE) adminAction(token, 'list').then((r) => (r.error ? notify(r.error, 'error') : (setProfiles(r.profiles), setDeletedMembers(r.deleted || []))));
                 }}
               />
             ) : (
@@ -2863,6 +2920,8 @@ export default function App() {
                     { label: 'Pending Approval', val: profiles.filter((p) => p.status === 'pending').length },
                     { label: 'Rishta Done', val: profiles.filter((p) => p.rishtaDone).length },
                     { label: 'Return Requests', val: profiles.filter((p) => p.reopenRequest).length },
+                    { label: 'Deactivated', val: profiles.filter((p) => p.status === 'deactivated').length },
+                    { label: 'Deleted Accounts', val: deletedMembers.length },
                     { label: 'Blocked Accounts', val: profiles.filter((p) => p.status === 'blocked').length },
                   ].map((stat) => (
                     <div key={stat.label} className="p-4 rounded-2xl bg-white border border-[#E8C9D5] shadow-2xs">
@@ -2940,6 +2999,7 @@ export default function App() {
                                 {accept ? 'Accept return' : 'Reject return'}
                               </button>
                             ))}
+                            {p.status !== 'deactivated' && (
                             <button
                               onClick={async () => {
                                 const result = await adminAction(adminToken, 'approve', { profileId: p.id });
@@ -2953,6 +3013,7 @@ export default function App() {
                             >
                               Approve
                             </button>
+                            )}
                             <button
                               onClick={async () => {
                                 const nextAction = p.status === 'blocked' ? 'unblock' : 'block';
@@ -2991,6 +3052,14 @@ export default function App() {
                 </div>
                   );
                 })()}
+
+                {adminTab === 'profiles' && (
+                  <div data-deleted className="p-6 rounded-3xl bg-white border border-[#E8C9D5] space-y-2 text-xs">
+                    <h3 className="font-bold text-sm">Deleted accounts ({deletedMembers.length})</h3>
+                    {!deletedMembers.length && <p className="text-[#493B42]/65">None yet.</p>}
+                    {deletedMembers.map((d) => <p key={d.id + d.at}><b>{d.name || 'Member'}</b>{d.city ? `, ${d.city}` : ''} • {new Date(d.at).toLocaleString()} • {d.by === 'admin' ? 'removed by admin' : 'deleted by member'}</p>)}
+                  </div>
+                )}
 
                 {/* Reports, Admin Password & Audit Logs */}
                 {(adminTab === 'dashboard' || adminTab === 'settings') && (

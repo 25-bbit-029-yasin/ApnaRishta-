@@ -4,8 +4,6 @@ import { upsertProfile, fetchOwnProfile, readLocalProfiles, writeLocalProfiles }
 import { uploadPhoto } from './storage.js';
 
 const SESSION_KEY = 'apna_rishta_user_v2';
-const digits = (v) => String(v || '').replace(/\D/g, '');
-const samePhone = (a, b) => digits(b).length >= 7 && digits(a).endsWith(digits(b).slice(-9));
 const newCode = () => String(Math.floor(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000)));
 const CODE_LIFE = 10 * 60 * 1000;
 
@@ -100,7 +98,7 @@ export async function verifyRegistration(form, code) {
 export async function loginMember(identifier, password) {
   const raw = identifier.trim().toLowerCase();
   if (LOCAL_MODE) {
-    const matched = (readLocalProfiles() || []).find((p) => (p.email || '').toLowerCase() === raw || samePhone(p.mobile, identifier));
+    const matched = (readLocalProfiles() || []).find((p) => (p.email || '').toLowerCase() === raw);
     if (!matched) return { error: 'noAccount' };
     if (matched.status === 'blocked') return { error: 'suspended' };
     if (matched.password && matched.password !== password) return { error: 'wrongPassword' };
@@ -108,26 +106,11 @@ export async function loginMember(identifier, password) {
     return { profile: matched };
   }
 
-  if (raw.includes('@')) {
-    const { error } = await supabase.auth.signInWithPassword({ email: raw, password });
-    if (error) {
-      if (/not confirmed/i.test(error.message)) return { error: 'unverified', email: raw };
-      return { error: isOffline(error) ? 'server' : /invalid login/i.test(error.message) ? 'wrongPassword' : error.message };
-    }
-  } else {
-    // phone numbers are private, so the server does this lookup
-    try {
-      const res = await fetch('/api/login-phone', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: identifier, password }),
-      });
-      const body = await res.json();
-      if (!res.ok) return { error: res.status === 401 ? 'wrongPassword' : body.error || 'server' };
-      await supabase.auth.setSession(body);
-    } catch {
-      return { error: 'server' };
-    }
+  // log in with the registered e-mail only
+  const { error } = await supabase.auth.signInWithPassword({ email: raw, password });
+  if (error) {
+    if (/not confirmed/i.test(error.message)) return { error: 'unverified', email: raw };
+    return { error: isOffline(error) ? 'server' : /invalid login/i.test(error.message) ? 'wrongPassword' : error.message };
   }
 
   const profile = await restoreProfile();
@@ -147,6 +130,9 @@ export async function restoreProfile() {
   if (!user) return null;
   const existing = await fetchOwnProfile(user.id);
   if (existing) return existing;
+  // a deleted account may still have an old session on another device: never recreate it
+  const { data: live } = await supabase.auth.getUser();
+  if (!live?.user) return null;
   const saved = user.user_metadata?.profile;
   return saved ? upsertProfile({ ...saved, email: user.email, id: user.id }) : null;
 }
