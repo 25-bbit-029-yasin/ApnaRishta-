@@ -49,6 +49,7 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true });
   }
 
+<<<<<<< HEAD
   if (action === 'setPassword') { // old passwords are stored scrambled and can never be read, only replaced
     const password = String(req.body.password || '');
     if (password.length < 8) return res.status(400).json({ error: 'Password is too short.' });
@@ -64,6 +65,8 @@ export default async function handler(req, res) {
     return error ? fail(error) : res.status(200).json({ ok: true });
   }
 
+=======
+>>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
   if (['approve', 'block', 'unblock', 'feature'].includes(action)) {
     const { data: row } = await db.from('profiles').select('data').eq('id', profileId).maybeSingle();
     if (!row) return res.status(404).json({ error: 'Profile not found.' });

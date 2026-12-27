@@ -74,10 +74,13 @@ begin
       new.is_demo := old.is_demo;
       new.data := (new.data - 'isFeatured') ||
         case when old.data ? 'isFeatured' then jsonb_build_object('isFeatured', old.data -> 'isFeatured') else '{}'::jsonb end;
+<<<<<<< HEAD
       -- a finished rishta can only be reopened by the admin
       if old.data ->> 'rishtaDone' = 'true' then
         new.data := new.data || jsonb_build_object('rishtaDone', true, 'doneAt', old.data -> 'doneAt');
       end if;
+=======
+>>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
     end if;
   end if;
   return new;
