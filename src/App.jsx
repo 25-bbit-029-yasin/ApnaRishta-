@@ -1,7 +1,7 @@
-<<<<<<< HEAD
 import { word, nikahLabel } from './lib/words.js';
-=======
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { StoryCards, AdminStories, storyFlags } from './stories.jsx';
+import { Splash } from './splash.jsx';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { StoryCards, AdminStories, storyFlags } from './stories.jsx';
 import { Splash } from './splash.jsx';
