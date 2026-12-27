@@ -1,4 +1,4 @@
-import { word, nikahLabel } from './lib/words.js';
+import { word, marriageInfo } from './lib/words.js';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { StoryCards, AdminStories, storyFlags } from './stories.jsx';
 import { Splash } from './splash.jsx';
@@ -762,7 +762,7 @@ export default function App() {
               <span>•</span>
               <span>{heightLabel(t, profile.height)}</span>
               <span>•</span>
-              <span>{label(t, profile.maritalStatus)}</span>
+              <span>{(profile.maritalStatus === 'Married' ? word(lang, 'married') : label(t, profile.maritalStatus))}</span>
             </p>
           </div>
         </div>
@@ -1002,7 +1002,14 @@ export default function App() {
 
     const validate = () => {
       // the second-marriage category is for men only
-      if (form.gender !== 'Male') { delete form.nikahType; if (form.maritalStatus === 'Married') form.maritalStatus = 'Single'; }
+      delete form.nikahType;
+      if (form.gender !== 'Male' && form.maritalStatus === 'Married') form.maritalStatus = 'Single';
+      if (form.gender === 'Male' && form.maritalStatus === 'Khula') form.maritalStatus = 'Divorced';
+      if (form.gender !== 'Male' || form.maritalStatus === 'Single') { delete form.marriages; delete form.wives; }
+      else {
+        form.marriages = form.marriages || '1';
+        if (form.maritalStatus === 'Married') form.wives = form.wives || '1'; else delete form.wives;
+      }
       const e = {};
       const requiredKeys = [
         'gender', 'firstName', 'lastName', 'dob', 'country', 'state', 'city',
@@ -1321,16 +1328,25 @@ export default function App() {
               <option value="Single">{t.optNeverMarried}</option>
               <option value="Divorced">{t.optDivorced}</option>
               <option value="Widowed">{t.optWidowed}</option>
-              <option value="Khula">{t.optKhula}</option>
+              {form.gender !== 'Male' && <option value="Khula">{t.optKhula}</option>}
               {form.gender === 'Male' && <option value="Married">{word(lang, 'married')}</option>}
             </GlassSelect>
-            {form.gender === 'Male' && (
-              <div className="mt-3" data-nikah>
-                <label className={labelClass}>{word(lang, 'category')}</label>
-                <GlassSelect className={inputClass} value={form.nikahType || 'first'}
-                  onChange={(e) => setForm({ ...form, nikahType: e.target.value, maritalStatus: e.target.value === 'first' ? 'Single' : e.target.value === 'secondWife' ? 'Married' : ['Divorced', 'Widowed'].includes(form.maritalStatus) ? form.maritalStatus : 'Divorced' })}>
-                  {['first', 'secondWife', 'secondNoWife'].map((v) => <option key={v} value={v}>{nikahLabel(lang, v)}</option>)}
-                </GlassSelect>
+            {form.gender === 'Male' && form.maritalStatus !== 'Single' && (
+              <div className="mt-3 space-y-3" data-nikah>
+                <div>
+                  <label className={labelClass}>{word(lang, 'marriages')}</label>
+                  <GlassSelect className={inputClass} value={form.marriages || '1'} onChange={(e) => setForm({ ...form, marriages: e.target.value })}>
+                    {['1', '2', '3', '4+'].map((v) => <option key={v} value={v}>{v}</option>)}
+                  </GlassSelect>
+                </div>
+                {form.maritalStatus === 'Married' && (
+                  <div>
+                    <label className={labelClass}>{word(lang, 'wives')}</label>
+                    <GlassSelect className={inputClass} value={form.wives || '1'} onChange={(e) => setForm({ ...form, wives: e.target.value })}>
+                      {['1', '2', '3'].map((v) => <option key={v} value={v}>{v}</option>)}
+                    </GlassSelect>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -2005,6 +2021,7 @@ export default function App() {
                         <option value="Single">{t.optNeverMarried}</option>
                         <option value="Divorced">{t.optDivorced}</option>
                         <option value="Widowed">{t.optWidowed}</option>
+                        <option value="Married">{word(lang, 'married')}</option>
                       </GlassSelect>
                     </div>
                     <div>
@@ -2534,9 +2551,9 @@ export default function App() {
                         <CheckCircle2 className="w-5 h-5 text-emerald-600" />
                       </h1>
                       <span className="px-3 py-1 rounded-full bg-[#FFF1F5] border border-[#E8C9D5] text-xs font-semibold">
-                        {label(t, selectedProfile.maritalStatus)}
+                        {(selectedProfile.maritalStatus === 'Married' ? word(lang, 'married') : label(t, selectedProfile.maritalStatus))}
                       </span>
-                      {selectedProfile.gender === 'Male' && selectedProfile.nikahType && <span className="px-3 py-1 rounded-full bg-[#FFF1F5] border border-[#E8C9D5] text-xs font-semibold">{nikahLabel(lang, selectedProfile.nikahType)}</span>}
+                      {marriageInfo(lang, selectedProfile) && <span className="px-3 py-1 rounded-full bg-[#FFF1F5] border border-[#E8C9D5] text-xs font-semibold">{marriageInfo(lang, selectedProfile)}</span>}
                     </div>
 
                     <p className="text-sm text-[#493B42]/80 flex flex-wrap items-center gap-3">
@@ -2749,8 +2766,8 @@ export default function App() {
                   </div>
                   <dl className="p-6 sm:p-8 grid sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
                     {[
-                      [t.fGender, label(t, currentUser.gender)], [t.fDob, currentUser.dob], [t.fMarital, label(t, currentUser.maritalStatus)],
-                      [word(lang, 'category'), currentUser.gender === 'Male' && currentUser.nikahType ? nikahLabel(lang, currentUser.nikahType) : ''], [t.fHeight, heightLabel(t, currentUser.height)], [t.fReligion, label(t, currentUser.religion)], [t.fCaste, currentUser.caste],
+                      [t.fGender, label(t, currentUser.gender)], [t.fDob, currentUser.dob], [t.fMarital, (currentUser.maritalStatus === 'Married' ? word(lang, 'married') : label(t, currentUser.maritalStatus))],
+                      [word(lang, 'history'), marriageInfo(lang, currentUser)], [t.fHeight, heightLabel(t, currentUser.height)], [t.fReligion, label(t, currentUser.religion)], [t.fCaste, currentUser.caste],
                       [t.fQualification, label(t, currentUser.qualification)], [t.fDegreeStatus, label(t, currentUser.degreeStatus)], [t.fMajorCourse, currentUser.majorCourse],
                       [t.fProfession, currentUser.profession], [t.fIncome, currentUser.monthlyIncome], [t.fResidence, label(t, currentUser.residenceStatus)],
                       [t.fState, currentUser.state], [t.fArea, currentUser.area], [t.fVisibility, label(t, currentUser.profileVisibility)],
@@ -2869,7 +2886,6 @@ export default function App() {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h2 className="font-bold text-base">All Registered Profiles & Governance</h2>
-                      <p className="text-[11px] text-[#493B42]/65">“Show on home page” puts a profile in the Featured Profiles section of the home page.</p>
                     </div>
                     <input dir="ltr" value={memberSearch} onChange={(e) => { setMemberSearch(e.target.value); setMemberPage(1); }} placeholder="Search name, city, email or phone" aria-label="Search members"
                       className="w-full sm:w-72 px-3.5 py-2 rounded-xl bg-[#FFFAFC] border border-[#E8C9D5] text-xs" />
@@ -2909,35 +2925,9 @@ export default function App() {
                             </span>
                             {p.rishtaDone && <span className="ms-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-600 text-white">Rishta done</span>}
                             {p.reopenRequest && <p dir="auto" className="mt-1 max-w-[16rem] whitespace-pre-wrap break-words text-amber-800">Return request: {p.reopenRequest.reason}</p>}
-                            {p.nikahType && p.nikahType !== 'first' && <p className="mt-1">{nikahLabel('en', p.nikahType)}</p>}
+                            {marriageInfo('en', p) && <p className="mt-1">{p.maritalStatus} • {marriageInfo('en', p)}</p>}
                           </td>
                           <td className="py-2.5 px-2 text-end space-x-1.5">
-                            <button
-                              onClick={async () => {
-                                const result = await adminAction(adminToken, 'feature', { profileId: p.id, featured: !p.isFeatured });
-                                if (result.error) return notify(result.error, 'error');
-                                setProfiles((prev) => prev.map((item) => (item.id === p.id ? { ...item, isFeatured: !item.isFeatured } : item)));
-                                notify(p.isFeatured ? `${p.firstName} removed from the home page section.` : `${p.firstName} is now shown in Featured Profiles.`);
-                              }}
-                              className={`px-2 py-1 rounded-lg border text-[11px] ${
-                                p.isFeatured ? 'bg-[#E8C9D5] font-semibold' : 'bg-white border-[#F3E5EB]'
-                              }`}
-                            >
-                              {p.isFeatured ? 'On home page ★' : 'Show on home page'}
-                            </button>
-                            <button
-                              onClick={async () => {
-                                if (!window.confirm(`Set a new password for ${p.firstName}? The old one will stop working.`)) return;
-                                const password = 'Ar-' + Array.from(crypto.getRandomValues(new Uint32Array(8)), (n) => 'abcdefghjkmnpqrstuvwxyz23456789'[n % 31]).join('');
-                                const result = await adminAction(adminToken, 'setPassword', { profileId: p.id, password });
-                                if (result.error) return notify(result.error, 'error');
-                                if (LOCAL_MODE) setProfiles((prev) => prev.map((item) => (item.id === p.id ? { ...item, password } : item)));
-                                window.prompt(`New password for ${p.email}. Copy it now, it is not shown again.`, password);
-                              }}
-                              className="px-2 py-1 rounded-lg bg-white border border-[#E8C9D5] text-[11px]"
-                            >
-                              New password
-                            </button>
                             {p.reopenRequest && [true, false].map((accept) => (
                               <button key={String(accept)}
                                 onClick={async () => {
