@@ -53,7 +53,6 @@ export function AdminChats({ messages, setMessages, interests, profiles, log, se
 
   return (
     <div dir="ltr" className="space-y-4">
-      <p className="text-xs text-[#493B42]/70">Chats are saved in the browser, so this page shows only the chats held in this browser.</p>
       <input type="search" value={query} onChange={(e) => { setQuery(e.target.value); close(); }} placeholder="Search by member name or message text"
         aria-label="Search chats" className="w-full px-4 py-3 rounded-2xl bg-white border border-[#E8C9D5] text-sm" />
 

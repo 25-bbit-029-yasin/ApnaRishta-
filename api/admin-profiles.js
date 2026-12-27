@@ -1,6 +1,7 @@
 import { verifyAdminToken } from './_lib/adminToken.js';
 import { removePhoto } from './_lib/b2.js';
 import { deletedList, recordDeleted } from './_lib/deleted.js';
+import { purgeMember } from './_lib/social.js';
 import { adminClient, guard } from './_lib/supabase.js';
 import { checkSite } from '../src/lib/site.js';
 
@@ -51,6 +52,7 @@ export default async function handler(req, res) {
     const { error } = await db.from('profiles').delete().eq('id', profileId);
     if (error) return fail(error);
     await db.auth.admin.deleteUser(profileId); // sample rows have no login account
+    await purgeMember(db, profileId).catch((e) => console.error('purge:', e.message));
     if (row) await recordDeleted(db, profileId, row.data, 'admin');
     return res.status(200).json({ ok: true });
   }

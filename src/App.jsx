@@ -1,3 +1,4 @@
+import { useServerSync } from './lib/useServerSync.js';
 import { accountAction } from './lib/account.js';
 import { word, marriageInfo } from './lib/words.js';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
@@ -480,7 +481,7 @@ export default function App() {
     }
 
     const newInt = {
-      id: `int-${Date.now()}`,
+      id: `int-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       senderId: currentUser.id,
       receiverId: targetProfile.id,
       status: 'pending',
@@ -494,7 +495,7 @@ export default function App() {
     const nowTime = 'Just now';
     setNotifications((prev) => [
       {
-        id: `notif-recv-${Date.now()}`,
+        id: `notif-recv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         userId: targetProfile.id,
         titleEn: 'New Marriage Interest Received',
         titleUr: 'نیا رشتہ موصول ہوا ہے',
@@ -504,7 +505,7 @@ export default function App() {
         time: nowTime,
       },
       {
-        id: `notif-send-${Date.now() + 1}`,
+        id: `notif-send-${Date.now() + 1}-${Math.random().toString(36).slice(2, 8)}`,
         userId: currentUser.id,
         titleEn: 'Marriage Interest Sent',
         titleUr: 'رشتے کی درخواست بھیج دی گئی',
@@ -541,7 +542,7 @@ export default function App() {
     if (newStatus === 'accepted' && sender && receiver) {
       setNotifications((prev) => [
         {
-          id: `notif-acc-1-${Date.now()}`,
+          id: `notif-acc-1-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           userId: sender.id,
           titleEn: 'Interest Accepted — Private Chat Unlocked!',
           titleUr: 'رشتہ قبول کر لیا گیا — نجی چیٹ کھل گئی!',
@@ -551,7 +552,7 @@ export default function App() {
           time: 'Just now',
         },
         {
-          id: `notif-acc-2-${Date.now() + 1}`,
+          id: `notif-acc-2-${Date.now() + 1}-${Math.random().toString(36).slice(2, 8)}`,
           userId: receiver.id,
           titleEn: 'Connection Confirmed',
           titleUr: 'باہمی رابطہ بحال ہو گیا',
@@ -591,6 +592,13 @@ export default function App() {
   const [chatBans, setChatBans] = useSyncedState('apna_rishta_chat_bans_v1', []);
   const [chatLog, setChatLog] = useSyncedState('apna_rishta_chat_admin_log_v1', []);
 
+  // live site: interests, chat, notifications and reports are shared through the server
+  const syncAs = LOCAL_MODE ? '' : activeView === 'admin' ? (adminUnlocked && adminToken ? 'admin' : '') : (currentUser?.id || '');
+  useServerSync(syncAs, adminToken, {
+    interests: [interests, setInterests], messages: [chatMessages, setChatMessages], notifications: [notifications, setNotifications],
+    reports: [reports, setReports], chatLog: [chatLog, setChatLog], chatBans: [chatBans, setChatBans],
+  }, (what) => { if (what.includes('message')) notify(t.chatBlockedWarning, 'error'); });
+
   // live site: alerts are kept on the server, so the admin sees them from any device
   useEffect(() => {
     if (LOCAL_MODE || adminTab !== 'alerts' || !adminToken) return;
@@ -625,7 +633,7 @@ export default function App() {
     if (kind !== 'suspend') {
       const warn = kind === 'warn';
       setNotifications((prev) => [{
-        id: `notif-admin-${Date.now()}`,
+        id: `notif-admin-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         userId: id,
         titleEn: warn ? 'Warning from admin' : 'Your chat has been closed',
         titleUr: warn ? 'ایڈمن کی طرف سے وارننگ' : 'آپ کی چیٹ بند کر دی گئی ہے',
@@ -696,7 +704,7 @@ export default function App() {
     setChatMessages((prev) => [
       ...prev,
       {
-        id: `msg-${Date.now()}`,
+        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         interestId: activeRel.id,
         senderId: currentUser.id,
         status: 'sent',
@@ -711,7 +719,7 @@ export default function App() {
     if (!reportReason.trim() || !reportModalProfile) return;
     setReports((prev) => [
       {
-        id: `rep-${Date.now()}`,
+        id: `rep-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         reporterName: currentUser ? `${currentUser.firstName} ${currentUser.lastName}` : 'Public Visitor',
         targetProfileId: reportModalProfile.id,
         targetName: `${reportModalProfile.firstName} ${reportModalProfile.lastName}`,

@@ -2,6 +2,7 @@
 import { adminClient, publicClient, guard } from './_lib/supabase.js';
 import { removePhoto } from './_lib/b2.js';
 import { recordDeleted } from './_lib/deleted.js';
+import { purgeMember } from './_lib/social.js';
 
 export default async function handler(req, res) {
   if (!guard(req, res)) return;
@@ -36,6 +37,7 @@ export default async function handler(req, res) {
     await removePhoto(db, user.id, row.data?.photoUrl);
     const { error } = await db.from('profiles').delete().eq('id', user.id); // contact details go with it
     if (error) return res.status(500).json({ error: error.message });
+    await purgeMember(db, user.id).catch((e) => console.error('purge:', e.message));
     await recordDeleted(db, user.id, row.data, 'member');
     return res.status(200).json({ ok: true });
   }

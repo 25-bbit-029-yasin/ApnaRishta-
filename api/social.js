@@ -1,0 +1,123 @@
+// Shared interests, chat, notifications and reports. The server decides what each person may change and see.
+import { adminClient, guard } from './_lib/supabase.js';
+import { verifyAdminToken } from './_lib/adminToken.js';
+import { list, one, save, drop } from './_lib/social.js';
+import { blockedInChat } from '../src/lib/chatGuard.js';
+
+const ID = /^[A-Za-z0-9_-]{3,80}$/;
+const str = (v, max = 300) => String(v ?? '').slice(0, max);
+const items = (changes, name) => (Array.isArray(changes?.[name]) ? changes[name] : []).slice(0, 200).filter((x) => x && ID.test(x.id));
+const strip = (all) => all.map(({ _at, ...x }) => x);
+const bansOf = async (db) => (await one(db, 'bans', 'all'))?.list || [];
+
+async function memberChanges(db, uid, changes, refused) {
+  const banned = (await bansOf(db)).includes(uid);
+  for (const x of items(changes, 'interests')) {
+    const old = await one(db, 'interest', x.id);
+    if (old) {
+      if (old.receiverId === uid && ['accepted', 'declined', 'rejected'].includes(x.status)) await save(db, 'interest', { ...old, status: x.status });
+      continue;
+    }
+    const { data: other } = await db.from('profiles').select('status').eq('id', str(x.receiverId, 80)).maybeSingle();
+    const both = await list(db, 'interest', (q) => q.in('data->>senderId', [uid, str(x.receiverId, 80)]).in('data->>receiverId', [uid, str(x.receiverId, 80)]));
+    if (x.senderId !== uid || x.receiverId === uid || other?.status !== 'approved' || both.length) { refused.push('interest'); continue; }
+    await save(db, 'interest', { id: x.id, senderId: uid, receiverId: x.receiverId, status: 'pending', directContactUnlocked: false, createdAt: str(x.createdAt, 30), message: 'Hi, I would like to connect our family via Apna Rishta.' });
+  }
+  for (const id of (Array.isArray(changes?.withdrawn) ? changes.withdrawn : []).slice(0, 50)) {
+    const old = await one(db, 'interest', str(id, 80));
+    if (old?.senderId === uid) await drop(db, 'interest', old.id);
+  }
+  for (const x of items(changes, 'messages')) {
+    const old = await one(db, 'msg', x.id);
+    const rel = await one(db, 'interest', str(old ? old.interestId : x.interestId, 80));
+    if (!rel || (rel.senderId !== uid && rel.receiverId !== uid)) { refused.push('message'); continue; }
+    if (old) {
+      const next = { ...old };
+      if (Array.isArray(x.hiddenFor) && x.hiddenFor.includes(uid)) next.hiddenFor = [...new Set([...(old.hiddenFor || []), uid])];
+      if (old.senderId !== uid && ['delivered', 'seen'].includes(x.status) && old.status !== 'seen') next.status = x.status;
+      if (old.senderId === uid && x.deleted && !old.deleted) Object.assign(next, { deleted: true, text: '', guardText: old.guardText ?? old.text });
+      await save(db, 'msg', next);
+      continue;
+    }
+    const before = await list(db, 'msg', (q) => q.eq('data->>interestId', rel.id).eq('data->>senderId', uid));
+    const recent = before.slice(0, 6).reverse().map((m) => m.guardText ?? m.text);
+    const text = str(x.text, 2000).trim();
+    if (x.senderId !== uid || rel.status !== 'accepted' || banned || !text || blockedInChat(text, recent)) { refused.push('message'); continue; }
+    await save(db, 'msg', { id: x.id, interestId: rel.id, senderId: uid, status: 'sent', text, time: str(x.time, 20) });
+  }
+  for (const x of items(changes, 'notifications')) {
+    const old = await one(db, 'notif', x.id);
+    if (old) { if (old.userId === uid) await save(db, 'notif', { ...old, read: Boolean(x.read) }); continue; }
+    const to = str(x.userId, 80);
+    if (to !== uid) {
+      const linked = await list(db, 'interest', (q) => q.in('data->>senderId', [uid, to]).in('data->>receiverId', [uid, to]));
+      if (!linked.length || blockedInChat(str(x.bodyEn), []) ) continue;
+    }
+    await save(db, 'notif', { id: x.id, userId: to, titleEn: str(x.titleEn, 120), titleUr: str(x.titleUr, 120), bodyEn: str(x.bodyEn), bodyUr: str(x.bodyUr), read: false, time: str(x.time, 30) });
+  }
+  for (const x of items(changes, 'reports')) {
+    if (await one(db, 'report', x.id)) continue;
+    const nameOf = async (id) => {
+      const p = (await db.from('profiles').select('data').eq('id', id).maybeSingle()).data?.data;
+      return p ? `${p.firstName} ${p.lastName}` : '';
+    };
+    const target = await nameOf(str(x.targetProfileId, 80));
+    if (!target) continue;
+    await save(db, 'report', { id: x.id, reporterId: uid, reporterName: await nameOf(uid), targetProfileId: x.targetProfileId, targetName: target, reason: str(x.reason, 500), status: 'open', createdAt: str(x.createdAt, 30) });
+  }
+}
+
+async function adminChanges(db, changes) {
+  for (const x of items(changes, 'messages')) {
+    const old = await one(db, 'msg', x.id);
+    if (old) await save(db, 'msg', { ...old, ...x, senderId: old.senderId, interestId: old.interestId });
+  }
+  for (const x of items(changes, 'reports')) {
+    const old = await one(db, 'report', x.id);
+    if (old) await save(db, 'report', { ...old, status: x.status === 'resolved' ? 'resolved' : 'open' });
+  }
+  for (const x of items(changes, 'notifications')) if (!(await one(db, 'notif', x.id))) await save(db, 'notif', x);
+  for (const x of items(changes, 'chatLog')) await save(db, 'chatlog', x);
+  if (Array.isArray(changes?.chatBans)) await save(db, 'bans', { id: 'all', list: changes.chatBans.map((v) => str(v, 80)).slice(0, 500) });
+}
+
+export default async function handler(req, res) {
+  if (!guard(req, res)) return;
+  const db = adminClient();
+  const { token, changes } = req.body || {};
+  try {
+    if (token) {
+      let session = null;
+      try { session = verifyAdminToken(token); } catch {}
+      if (!session) return res.status(401).json({ error: 'Admin session expired.' });
+      await adminChanges(db, changes);
+      return res.status(200).json({
+        interests: strip(await list(db, 'interest')),
+        messages: strip(await list(db, 'msg')).reverse(),
+        reports: strip(await list(db, 'report')),
+        chatLog: strip(await list(db, 'chatlog')),
+        chatBans: await bansOf(db),
+      });
+    }
+    const bearer = String(req.headers.authorization || '').replace(/^Bearer /, '');
+    const { data: who } = bearer ? await db.auth.getUser(bearer) : { data: null };
+    const uid = who?.user?.id;
+    if (!uid) return res.status(401).json({ error: 'Please log in again.' });
+    const { data: me } = await db.from('profiles').select('status').eq('id', uid).maybeSingle();
+    const refused = [];
+    if (me && me.status !== 'blocked') await memberChanges(db, uid, changes, refused);
+    const interests = await list(db, 'interest', (q) => q.or(`data->>senderId.eq.${uid},data->>receiverId.eq.${uid}`));
+    const ids = interests.map((i) => i.id);
+    const messages = ids.length ? await list(db, 'msg', (q) => q.in('data->>interestId', ids)) : [];
+    return res.status(200).json({
+      refused,
+      interests: strip(interests),
+      messages: strip(messages).reverse(),
+      notifications: strip(await list(db, 'notif', (q) => q.eq('data->>userId', uid))),
+      chatBans: (await bansOf(db)).includes(uid) ? [uid] : [],
+    });
+  } catch (err) {
+    console.error('social error:', err);
+    return res.status(500).json({ error: 'Could not load messages.' });
+  }
+}
