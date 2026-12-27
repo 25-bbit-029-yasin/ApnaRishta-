@@ -2,9 +2,6 @@ import { word, nikahLabel } from './lib/words.js';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { StoryCards, AdminStories, storyFlags } from './stories.jsx';
 import { Splash } from './splash.jsx';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { StoryCards, AdminStories, storyFlags } from './stories.jsx';
-import { Splash } from './splash.jsx';
 import {
   Heart, Search, User, Shield, Globe, Bell, LogIn, UserPlus, LogOut,
   Check, X, Eye, EyeOff, MapPin, Briefcase, GraduationCap, Ruler,
@@ -193,43 +190,6 @@ export default function App() {
   const threadRef = useRef(null);
 
   // Real-time Visitor & Platform Telemetry for Admin Portal
-<<<<<<< HEAD
-=======
-  const [visitorMetrics, setVisitorMetrics] = useState(() => {
-    try {
-      const saved = localStorage.getItem('apna_rishta_visitors_v3');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        return {
-          ...parsed,
-          totalVisitors: (parsed.totalVisitors || 14820) + 1,
-          pageViews: (parsed.pageViews || 52490) + 1,
-          todayVisitors: (parsed.todayVisitors || 342) + 1,
-        };
-      }
-    } catch {}
-    return {
-      totalVisitors: 14821,
-      todayVisitors: 343,
-      liveOnline: 47,
-      pageViews: 52491,
-      topCities: [
-        { city: 'Lahore', count: 4820 },
-        { city: 'Karachi', count: 3910 },
-        { city: 'Islamabad / Rawalpindi', count: 2740 },
-        { city: 'London & Birmingham (UK)', count: 1690 },
-        { city: 'Dubai & Riyadh (GCC)', count: 1661 },
-      ],
-      recentSessions: [
-        { id: 'v-101', location: 'Lahore, Pakistan', device: 'Mobile Safari (iOS)', page: 'Homepage & Filters', time: 'Just now' },
-        { id: 'v-102', location: 'Islamabad, Pakistan', device: 'Chrome Desktop (Windows)', page: 'Registration', time: '2 mins ago' },
-        { id: 'v-103', location: 'London, United Kingdom', device: 'Chrome Mobile (Android)', page: 'Browse Profiles', time: '5 mins ago' },
-        { id: 'v-104', location: 'Karachi, Pakistan', device: 'Edge Desktop', page: 'How It Works', time: '9 mins ago' },
-        { id: 'v-105', location: 'Dubai, UAE', device: 'Safari (macOS)', page: 'Homepage', time: '14 mins ago' },
-      ],
-    };
-  });
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
 
   // Interests, Favourites, Dual Notifications & In-App Chat Messages
   const [interests, setInterests] = useSyncedState('apna_rishta_interests_v1', []);
@@ -293,33 +253,7 @@ export default function App() {
   // Visitor metrics: keep a local fallback copy too (so the admin dashboard
   // still has numbers to show instantly) and push to Supabase so every
   // visitor's counters are shared across everyone, not just their own browser.
-<<<<<<< HEAD
 
-=======
-  useEffect(() => {
-    try {
-      localStorage.setItem('apna_rishta_visitors_v3', JSON.stringify(visitorMetrics));
-    } catch {}
-  }, [visitorMetrics]);
-
-  // Track every page navigation in Admin Visitor Logs
-  useEffect(() => {
-    setVisitorMetrics((prev) => ({
-      ...prev,
-      pageViews: prev.pageViews + 1,
-      recentSessions: [
-        {
-          id: `v-${Date.now()}`,
-          location: currentUser ? `${currentUser.city}, ${currentUser.country}` : 'Pakistan / Global Visitor',
-          device: typeof navigator !== 'undefined' && /Mobi/i.test(navigator.userAgent) ? 'Mobile Browser' : 'Desktop Browser',
-          page: activeView.toUpperCase(),
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        },
-        ...(prev.recentSessions || []).slice(0, 14),
-      ],
-    }));
-  }, [activeView]);
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
 
   // The owner's admin panel has no link anywhere; it opens from the address
   useEffect(() => {
@@ -473,7 +407,6 @@ export default function App() {
   };
 
   const toggleRishtaDone = async () => {
-<<<<<<< HEAD
     let change;
     if (currentUser.rishtaDone) {
       if (currentUser.reopenRequest) { notify(word(lang, 'waiting')); return; }
@@ -489,15 +422,6 @@ export default function App() {
     setCurrentUser({ ...saved, role: 'user' });
     setProfiles((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
     notify(change.reopenRequest ? word(lang, 'sent') : t.msgUpdated);
-=======
-    const done = !currentUser.rishtaDone;
-    if (done && !window.confirm(t.doneConfirm)) return;
-    const saved = await upsertProfile({ ...currentUser, rishtaDone: done, doneAt: done ? Date.now() : null });
-    if (!saved) { notify(t.serverError, 'error'); return; }
-    setCurrentUser({ ...saved, role: 'user' });
-    setProfiles((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
-    notify(t.msgUpdated);
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
   };
 
   // the ready-made first message is shown in the reader's own language
@@ -1077,11 +1001,8 @@ export default function App() {
     };
 
     const validate = () => {
-<<<<<<< HEAD
       // the second-marriage category is for men only
       if (form.gender !== 'Male') { delete form.nikahType; if (form.maritalStatus === 'Married') form.maritalStatus = 'Single'; }
-=======
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
       const e = {};
       const requiredKeys = [
         'gender', 'firstName', 'lastName', 'dob', 'country', 'state', 'city',
@@ -1401,7 +1322,6 @@ export default function App() {
               <option value="Divorced">{t.optDivorced}</option>
               <option value="Widowed">{t.optWidowed}</option>
               <option value="Khula">{t.optKhula}</option>
-<<<<<<< HEAD
               {form.gender === 'Male' && <option value="Married">{word(lang, 'married')}</option>}
             </GlassSelect>
             {form.gender === 'Male' && (
@@ -1413,9 +1333,6 @@ export default function App() {
                 </GlassSelect>
               </div>
             )}
-=======
-            </GlassSelect>
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
           </div>
 
           {/* 11. Mobile Number* */}
@@ -2619,10 +2536,7 @@ export default function App() {
                       <span className="px-3 py-1 rounded-full bg-[#FFF1F5] border border-[#E8C9D5] text-xs font-semibold">
                         {label(t, selectedProfile.maritalStatus)}
                       </span>
-<<<<<<< HEAD
                       {selectedProfile.gender === 'Male' && selectedProfile.nikahType && <span className="px-3 py-1 rounded-full bg-[#FFF1F5] border border-[#E8C9D5] text-xs font-semibold">{nikahLabel(lang, selectedProfile.nikahType)}</span>}
-=======
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
                     </div>
 
                     <p className="text-sm text-[#493B42]/80 flex flex-wrap items-center gap-3">
@@ -2818,11 +2732,7 @@ export default function App() {
 
                 <button data-done-btn onClick={toggleRishtaDone}
                   className={`w-full py-3.5 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 border transition ${currentUser.rishtaDone ? 'bg-white border-emerald-300 text-emerald-800' : 'bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white shadow-lg'}`}>
-<<<<<<< HEAD
                   <CheckCircle2 className="w-5 h-5" /> {currentUser.rishtaDone ? (currentUser.reopenRequest ? word(lang, 'waiting') : word(lang, 'ask')) : t.doneBtn}
-=======
-                  <CheckCircle2 className="w-5 h-5" /> {currentUser.rishtaDone ? t.undoBtn : t.doneBtn}
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
                 </button>
 
                 <div data-my-profile className="glass-3d rounded-3xl overflow-hidden">
@@ -2840,11 +2750,7 @@ export default function App() {
                   <dl className="p-6 sm:p-8 grid sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
                     {[
                       [t.fGender, label(t, currentUser.gender)], [t.fDob, currentUser.dob], [t.fMarital, label(t, currentUser.maritalStatus)],
-<<<<<<< HEAD
                       [word(lang, 'category'), currentUser.gender === 'Male' && currentUser.nikahType ? nikahLabel(lang, currentUser.nikahType) : ''], [t.fHeight, heightLabel(t, currentUser.height)], [t.fReligion, label(t, currentUser.religion)], [t.fCaste, currentUser.caste],
-=======
-                      [t.fHeight, heightLabel(t, currentUser.height)], [t.fReligion, label(t, currentUser.religion)], [t.fCaste, currentUser.caste],
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
                       [t.fQualification, label(t, currentUser.qualification)], [t.fDegreeStatus, label(t, currentUser.degreeStatus)], [t.fMajorCourse, currentUser.majorCourse],
                       [t.fProfession, currentUser.profession], [t.fIncome, currentUser.monthlyIncome], [t.fResidence, label(t, currentUser.residenceStatus)],
                       [t.fState, currentUser.state], [t.fArea, currentUser.area], [t.fVisibility, label(t, currentUser.profileVisibility)],
@@ -2893,11 +2799,7 @@ export default function App() {
                       Admin Panel — Apna Rishta
                     </h1>
                     <p className="text-xs text-[#493B42]/70">
-<<<<<<< HEAD
                       Registered members, profile approvals, return requests and security audit trail.
-=======
-                      Complete visitor traffic logs, registered member accounts, profile approvals, and security audit trail.
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
                     </p>
                   </div>
                   <button
@@ -2938,27 +2840,13 @@ export default function App() {
                 {/* REAL-TIME VISITOR & PLATFORM ANALYTICS */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
                   {[
-<<<<<<< HEAD
-=======
-                    { label: 'Total Visitors', val: visitorMetrics.totalVisitors.toLocaleString() },
-                    { label: "Today's Visitors", val: visitorMetrics.todayVisitors.toLocaleString() },
-                    { label: 'Live Online Now', val: visitorMetrics.liveOnline },
-                    { label: 'Total Page Views', val: visitorMetrics.pageViews.toLocaleString() },
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
                     { label: 'Registered Profiles', val: profiles.length },
                     { label: 'Male / Female Split', val: `${profiles.filter((p) => p.gender === 'Male').length}M / ${profiles.filter((p) => p.gender === 'Female').length}F` },
                     { label: 'Approved Profiles', val: profiles.filter((p) => p.status === 'approved').length },
                     { label: 'Pending Approval', val: profiles.filter((p) => p.status === 'pending').length },
                     { label: 'Rishta Done', val: profiles.filter((p) => p.rishtaDone).length },
-<<<<<<< HEAD
                     { label: 'Return Requests', val: profiles.filter((p) => p.reopenRequest).length },
                     { label: 'Blocked Accounts', val: profiles.filter((p) => p.status === 'blocked').length },
-=======
-                    { label: 'Blocked Accounts', val: profiles.filter((p) => p.status === 'blocked').length },
-                    { label: 'Total Interests', val: interests.length },
-                    { label: 'Mutual Matches', val: interests.filter((i) => i.status === 'accepted').length },
-                    { label: 'Open Reports', val: reports.filter((r) => r.status === 'open').length },
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
                   ].map((stat) => (
                     <div key={stat.label} className="p-4 rounded-2xl bg-white border border-[#E8C9D5] shadow-2xs">
                       <p className="text-[11px] text-[#493B42]/65">{stat.label}</p>
@@ -2967,51 +2855,6 @@ export default function App() {
                   ))}
                 </div>
 
-<<<<<<< HEAD
-=======
-                {/* Live Visitor Activity Feed + Regional Traffic */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  <div className="p-6 rounded-3xl bg-white border border-[#E8C9D5] space-y-3">
-                    <h3 className="font-bold text-sm flex items-center gap-2">
-                      <Activity className="w-4 h-4 text-emerald-700" /> Live Visitor Activity Feed
-                    </h3>
-                    <div className="max-h-60 overflow-y-auto divide-y divide-[#F3E5EB] text-xs">
-                      {(visitorMetrics.recentSessions || []).map((v) => (
-                        <div key={v.id} className="py-2 flex items-center justify-between gap-2">
-                          <div>
-                            <p className="font-semibold text-[#493B42]">{v.location}</p>
-                            <p className="text-[11px] text-[#493B42]/65">{v.device} • Visited: {v.page}</p>
-                          </div>
-                          <span className="text-[11px] text-[#493B42]/60 shrink-0">{v.time}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="p-6 rounded-3xl bg-white border border-[#E8C9D5] space-y-3">
-                    <h3 className="font-bold text-sm flex items-center gap-2">
-                      <BarChart3 className="w-4 h-4" /> Visitor Traffic by Region
-                    </h3>
-                    <div className="space-y-2.5 text-xs">
-                      {visitorMetrics.topCities.map((item) => (
-                        <div key={item.city} className="space-y-1">
-                          <div className="flex justify-between font-medium">
-                            <span>{item.city}</span>
-                            <span>{item.count.toLocaleString()} visits</span>
-                          </div>
-                          <div className="h-2 rounded-full bg-[#FFF1F5] overflow-hidden">
-                            <div
-                              className="h-full bg-[#493B42] rounded-full"
-                              style={{ width: `${Math.min(100, Math.round((item.count / 5000) * 100))}%` }}
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
                 </>)}
 
                 {adminTab === 'settings' && <SiteSettings site={site} onSave={saveSite} notify={notify} />}
@@ -3021,11 +2864,6 @@ export default function App() {
                 {/* Member Registry Moderation Table */}
                 {adminTab === 'profiles' && (() => {
                   const found = profiles.filter((p) => `${p.firstName} ${p.lastName} ${p.city} ${p.email || ''} ${p.mobile || ''}`.toLowerCase().includes(memberSearch.trim().toLowerCase()));
-<<<<<<< HEAD
-=======
-                  const pageCount = Math.max(1, Math.ceil(found.length / 20));
-                  const page = Math.min(memberPage, pageCount);
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
                   return (
                 <div className="p-6 rounded-3xl bg-white border border-[#E8C9D5] overflow-x-auto space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -3048,11 +2886,7 @@ export default function App() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#F3E5EB]">
-<<<<<<< HEAD
                       {found.map((p) => (
-=======
-                      {found.slice((page - 1) * 20, page * 20).map((p) => (
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
                         <tr key={p.id} className="hover:bg-[#FFFAFC]">
                           <td className="py-2.5 px-2 font-semibold flex items-center gap-2">
                             <img src={p.photoUrl || BLANK_PHOTO} alt={p.firstName} className="w-7 h-7 rounded-lg object-cover" />
@@ -3074,11 +2908,8 @@ export default function App() {
                               {p.status}
                             </span>
                             {p.rishtaDone && <span className="ms-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-600 text-white">Rishta done</span>}
-<<<<<<< HEAD
                             {p.reopenRequest && <p dir="auto" className="mt-1 max-w-[16rem] whitespace-pre-wrap break-words text-amber-800">Return request: {p.reopenRequest.reason}</p>}
                             {p.nikahType && p.nikahType !== 'first' && <p className="mt-1">{nikahLabel('en', p.nikahType)}</p>}
-=======
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
                           </td>
                           <td className="py-2.5 px-2 text-end space-x-1.5">
                             <button
@@ -3096,7 +2927,6 @@ export default function App() {
                             </button>
                             <button
                               onClick={async () => {
-<<<<<<< HEAD
                                 if (!window.confirm(`Set a new password for ${p.firstName}? The old one will stop working.`)) return;
                                 const password = 'Ar-' + Array.from(crypto.getRandomValues(new Uint32Array(8)), (n) => 'abcdefghjkmnpqrstuvwxyz23456789'[n % 31]).join('');
                                 const result = await adminAction(adminToken, 'setPassword', { profileId: p.id, password });
@@ -3122,8 +2952,6 @@ export default function App() {
                             ))}
                             <button
                               onClick={async () => {
-=======
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
                                 const result = await adminAction(adminToken, 'approve', { profileId: p.id });
                                 if (result.error) return notify(result.error, 'error');
                                 setProfiles((prev) =>
@@ -3170,14 +2998,6 @@ export default function App() {
                       ))}
                     </tbody>
                   </table>
-<<<<<<< HEAD
-=======
-                  <div className="flex items-center justify-between gap-3 text-xs">
-                    <button type="button" disabled={page <= 1} onClick={() => setMemberPage(page - 1)} className="px-3 py-1.5 rounded-lg bg-[#E8C9D5] font-semibold disabled:opacity-40">Previous</button>
-                    <span>Page {page} of {pageCount} ({found.length} profiles)</span>
-                    <button type="button" disabled={page >= pageCount} onClick={() => setMemberPage(page + 1)} className="px-3 py-1.5 rounded-lg bg-[#E8C9D5] font-semibold disabled:opacity-40">Next</button>
-                  </div>
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
                 </div>
                   );
                 })()}

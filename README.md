@@ -1,11 +1,3 @@
-<<<<<<< HEAD
-=======
-<<<<<<< HEAD
-=======
-<<<<<<< HEAD
-<<<<<<< HEAD
->>>>>>> 6480a62eba34c56bcd432876488f2e4ae467fb47
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
 # Apna Rishta
 
 ## A) Local test (koi account ya key nahi chahiye)
@@ -81,15 +73,3 @@ No database change is needed for this step.
 2. Authentication > Sign In / Providers > Email: "Confirm email" ON, OTP length 6.
 3. Authentication > Emails > SMTP: host smtp.gmail.com, port 465, your Gmail, and a Google App Password.
 4. Email templates "Confirm signup" and "Reset password": put {{ .Token }} in the body so the code is sent.
-<<<<<<< HEAD
-=======
-<<<<<<< HEAD
-=======
-=======
-# ApnaRishta-
->>>>>>> 268356ac7700609dd8ee64ec805e1206dc33e285
-=======
-# ApnaRishta-
->>>>>>> 5affd10fd8c78abc13bf6bf4e6bd7ec6f7baa663
->>>>>>> 6480a62eba34c56bcd432876488f2e4ae467fb47
->>>>>>> 2f2f06cabea634320ea27d958c56dc11c525c749
