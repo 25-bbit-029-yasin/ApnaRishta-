@@ -18,20 +18,25 @@ export function useSoundUnlock() {
   }, []);
 }
 
-// [pitch, start, length]
-const TONES = { soft: [[660, 0, 0.1], [880, 0.08, 0.14]], ring: [[784, 0, 0.18], [1047, 0.16, 0.22], [784, 0.45, 0.18], [1047, 0.61, 0.3]] };
+// each note: [start pitch, end pitch, delay, length, loudness]
+const TONES = {
+  sent: [[1500, 1200, 0, 0.035, 0.018]], // my own message: a barely heard tick
+  open: [[520, 760, 0, 0.11, 0.06]], // that chat is open: a soft pop
+  alert: [[880, 880, 0, 0.3, 0.11], [1760, 1760, 0, 0.12, 0.018], [1318.5, 1318.5, 0.13, 0.5, 0.1], [2637, 2637, 0.13, 0.18, 0.014]], // chat closed: two gentle bells
+};
 
 export function playTone(kind) {
-  if (kind === 'ring') navigator.vibrate?.(200);
+  if (kind === 'alert') navigator.vibrate?.(120);
   if (!audio || audio.state !== 'running') return;
-  for (const [pitch, start, length] of TONES[kind]) {
+  for (const [from, to, delay, length, loud] of TONES[kind]) {
     const note = audio.createOscillator();
     const volume = audio.createGain();
-    const at = audio.currentTime + start;
+    const at = audio.currentTime + delay;
     note.type = 'sine';
-    note.frequency.value = pitch;
+    note.frequency.setValueAtTime(from, at);
+    note.frequency.exponentialRampToValueAtTime(to, at + length);
     volume.gain.setValueAtTime(0.0001, at);
-    volume.gain.exponentialRampToValueAtTime(kind === 'soft' ? 0.08 : 0.16, at + 0.02);
+    volume.gain.exponentialRampToValueAtTime(loud, at + 0.008);
     volume.gain.exponentialRampToValueAtTime(0.0001, at + length);
     note.connect(volume).connect(audio.destination);
     note.start(at);

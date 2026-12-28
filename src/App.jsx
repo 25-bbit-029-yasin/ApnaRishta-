@@ -738,6 +738,7 @@ export default function App() {
     }
 
     setChatPrivacyError(false);
+    playTone('sent'); // the sender hears only a faint tick
     setChatMessages((prev) => [
       ...prev,
       {
@@ -1926,8 +1927,13 @@ export default function App() {
     const fresh = chatMessages.filter((m) => isNew(m) && !rung.current.has(m.id));
     if (fresh.length) {
       fresh.forEach((m) => rung.current.add(m.id));
-      // a soft pop while the chat is on screen, a longer ring otherwise
-      playTone(activeDrawer === 'chat' && tabVisible ? 'soft' : 'ring');
+      // that chat on screen: a soft pop. Otherwise: a notification tone and the sender's name
+      const away = fresh.find((m) => !(activeDrawer === 'chat' && tabVisible && m.interestId === activeChatInterestId));
+      playTone(away ? 'alert' : 'open');
+      if (away) {
+        const name = profiles.find((p) => p.id === away.senderId)?.firstName;
+        notify(lang === 'ur' ? `💬 ${name || ''} کا نیا پیغام` : lang === 'hi' ? `💬 ${name || ''} का नया संदेश` : `💬 New message${name ? ` from ${name}` : ''}`);
+      }
     }
     if (chatMessages.some(isNew)) setChatMessages((prev) => prev.map((m) => (isNew(m) ? { ...m, status: 'delivered' } : m)));
   }, [chatMessages, currentUser, acceptedConnections]);
