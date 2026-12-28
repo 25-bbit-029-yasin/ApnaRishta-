@@ -1,7 +1,5 @@
 // Shows profile photos from a PRIVATE Backblaze B2 bucket: the server fetches the file with its key.
 // Only files inside profile-photos/ can be read.
-import { watermark } from './_lib/watermark.js';
-
 let cached = null; // B2 login, reused between requests
 
 async function login(fresh) {
@@ -24,14 +22,13 @@ export default async function handler(req, res) {
     let found = await get(await login());
     if (found.status === 401) found = await get(await login(true));
     if (!found.ok) return res.status(404).json({ error: 'Photo not found' });
-    const marked = await watermark(Buffer.from(await found.arrayBuffer()));
-    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Content-Type', found.headers.get('content-type') || 'image/jpeg');
     // no shared or disk cache, otherwise a saved copy would be served without the check above
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.statusCode = 200;
-    return res.end(marked);
+    return res.end(Buffer.from(await found.arrayBuffer()));
   } catch (err) {
     console.error('photo error:', err);
     return res.status(502).json({ error: 'Could not load the photo.' });
