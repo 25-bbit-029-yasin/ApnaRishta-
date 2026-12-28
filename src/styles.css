@@ -139,3 +139,8 @@ h1.splash-brand { font-size: 2.6rem; font-weight: 800; line-height: 1.6; animati
 @keyframes splash-rise { from { opacity: .8; } to { opacity: 0; transform: translateY(-100vh); } }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .splash-ring, .splash-logo, .splash-heart, .splash-bar { animation: none; } }
+
+/* photo protection: pictures cannot be clicked, dragged, long-pressed, selected or printed */
+canvas.safe-photo { display: block; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; -webkit-touch-callout: none; }
+img { -webkit-user-drag: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+@media print { img, canvas.safe-photo { visibility: hidden !important; } }

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Heart } from 'lucide-react';
+import { Photo } from './photo.jsx';
 import { Switch } from './siteSettings.jsx';
 
 // couples are chosen by the admin; phone numbers and e-mails are never shown here
@@ -8,7 +9,7 @@ export function StoryCards({ t, people, blank }) {
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
       {people.map((p) => (
         <article key={p.id} data-story className="rounded-3xl overflow-hidden bg-white border border-[#E8C9D5] shadow-sm">
-          <img src={p.photoUrl || blank} alt="" className="w-full h-44 object-cover object-top" />
+          <Photo src={p.photoUrl || blank} alt="" className="w-full h-44 object-cover object-top" />
           <div className="p-3 space-y-1">
             <h3 className="font-bold text-sm text-[#493B42]">{p.firstName}</h3>
             <p className="text-[11px] text-[#493B42]/70">{p.city}</p>

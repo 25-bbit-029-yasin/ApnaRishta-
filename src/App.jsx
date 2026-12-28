@@ -24,6 +24,7 @@ import { blockedInChat } from './lib/chatGuard.js';
 import { visibleTo, deleteForMe, deleteForEveryone } from './lib/chatDelete.js';
 import { AdminLogin, AdminCredentials } from './admin.jsx';
 import { AdminAlerts } from './alerts.jsx';
+import { Photo, useImageGuard } from './photo.jsx';
 import { AdminStats, FeaturedPanel } from './adminStats.jsx';
 import { AdminChats } from './adminChats.jsx';
 import { AiSettings } from './aiSettings.jsx';
@@ -262,6 +263,8 @@ export default function App() {
   // still has numbers to show instantly) and push to Supabase so every
   // visitor's counters are shared across everyone, not just their own browser.
 
+
+  useImageGuard();
 
   // live site: count this visit once per browser session (the admin address is not counted)
   useEffect(() => {
@@ -782,10 +785,9 @@ export default function App() {
         className="group relative bg-white border border-[#F3E5EB] rounded-2xl overflow-hidden shadow-[0_8px_30px_rgba(73,59,66,0.05)] hover:shadow-[0_14px_38px_rgba(232,201,213,0.45)] transition-all duration-300 flex flex-col cursor-pointer"
       >
         <div className="relative h-64 w-full overflow-hidden bg-[#FFF1F5]">
-          <img
+          <Photo
             src={profile.photoUrl || BLANK_PHOTO}
             alt={`${profile.firstName} ${profile.lastName}`}
-            loading="lazy"
             className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#493B42]/75 via-transparent to-transparent" />
@@ -1228,7 +1230,7 @@ export default function App() {
             className="w-24 h-24 rounded-2xl bg-[#FFF1F5] border-2 border-[#E8C9D5] overflow-hidden flex items-center justify-center shrink-0 shadow-xs cursor-pointer"
           >
             {form.photoUrl ? (
-              <img src={form.photoUrl} alt="Uploaded Preview" className="w-full h-full object-cover" />
+              <Photo src={form.photoUrl} alt="Uploaded Preview" className="w-full h-full object-cover" />
             ) : (
               <ImageIcon className="w-9 h-9 text-[#493B42]/45" />
             )}
@@ -2292,7 +2294,7 @@ export default function App() {
                   className="water nav-icon max-w-[110px]"
                 >
                   {currentUser.photoUrl
-                    ? <img src={currentUser.photoUrl} alt="" className="w-6 h-6 rounded-full object-cover" />
+                    ? <Photo src={currentUser.photoUrl} alt="" className="w-6 h-6 rounded-full object-cover" />
                     : <User className="w-3.5 h-3.5" />}
                   <span className="hidden sm:inline truncate">{currentUser.firstName}</span>
                 </button>
@@ -2602,7 +2604,7 @@ export default function App() {
             <div className="rounded-3xl bg-white border border-[#E8C9D5] overflow-hidden shadow-lg">
               <div className="grid grid-cols-1 md:grid-cols-3">
                 <div className="relative h-80 md:h-auto bg-[#FFF1F5]">
-                  <img
+                  <Photo
                     src={selectedProfile.photoUrl || BLANK_PHOTO}
                     alt={selectedProfile.firstName}
                     className="w-full h-full object-cover object-top"
@@ -2842,7 +2844,7 @@ export default function App() {
 
                 <div data-my-profile className="glass-3d rounded-3xl overflow-hidden">
                   <div className="p-6 sm:p-8 flex flex-col sm:flex-row items-center gap-5 border-b border-[#B8909E]/30">
-                    <img src={currentUser.photoUrl || BLANK_PHOTO} alt={currentUser.firstName} className="w-32 h-32 rounded-3xl object-cover border-4 border-white shadow-lg" />
+                    <Photo src={currentUser.photoUrl || BLANK_PHOTO} alt={currentUser.firstName} className="w-32 h-32 rounded-3xl object-cover border-4 border-white shadow-lg" />
                     <div className="flex-1 text-center sm:text-start">
                       <p className="text-xs font-bold text-[#8C5869]">{t.myProfile}</p>
                       <h1 className="text-2xl font-bold text-[#493B42]">{currentUser.firstName} {currentUser.lastName}</h1>
@@ -2999,7 +3001,7 @@ export default function App() {
                       {found.map((p) => (
                         <tr key={p.id} className="hover:bg-[#FFFAFC]">
                           <td className="py-2.5 px-2 font-semibold flex items-center gap-2">
-                            <img src={p.photoUrl || BLANK_PHOTO} alt={p.firstName} className="w-7 h-7 rounded-lg object-cover" />
+                            <Photo src={p.photoUrl || BLANK_PHOTO} alt={p.firstName} className="w-7 h-7 rounded-lg object-cover" />
                             <span>{p.firstName} {p.lastName}</span>
                           </td>
                           <td className="py-2.5 px-2">{p.gender} • {p.age}y</td>
@@ -3211,7 +3213,7 @@ export default function App() {
                             }}
                             className="flex items-center gap-3 cursor-pointer"
                           >
-                            <img src={prof.photoUrl || BLANK_PHOTO} alt={prof.firstName} className="w-12 h-12 rounded-xl object-cover" />
+                            <Photo src={prof.photoUrl || BLANK_PHOTO} alt={prof.firstName} className="w-12 h-12 rounded-xl object-cover" />
                             <div>
                               <p className="font-bold text-xs text-[#493B42]">
                                 {prof.firstName} {prof.lastName}, {prof.age}
