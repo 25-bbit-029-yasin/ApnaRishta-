@@ -67,6 +67,40 @@ async function memberChanges(db, uid, changes, refused) {
   }
 }
 
+// one row per browser: city and country come from Vercel, the IP address is not stored
+async function recordVisit(db, req, id) {
+  const place = (name) => { try { return str(decodeURIComponent(req.headers[name] || ''), 60); } catch { return ''; } };
+  const old = await one(db, 'visit', id);
+  const { _at, ...before } = old || {};
+  await save(db, 'visit', { ...before, id, first: before.first || Date.now(), visits: (before.visits || 0) + 1, city: place('x-vercel-ip-city'), country: place('x-vercel-ip-country') });
+}
+
+async function adminStats(db) {
+  const count = async (kind) => (await db.from('admin_settings').select('id', { count: 'exact', head: true }).like('id', `s:${kind}:%`)).count || 0;
+  const visits = await list(db, 'visit');
+  const interests = await list(db, 'interest');
+  const favs = await list(db, 'fav');
+  const places = {};
+  for (const v of visits) {
+    const name = [v.city, v.country].filter(Boolean).join(', ') || 'Unknown';
+    places[name] = (places[name] || 0) + 1;
+  }
+  const day = (t) => new Date(t + 5 * 3600000).toISOString().slice(0, 10); // Pakistan time
+  return {
+    visitors: await count('visit'),
+    today: visits.filter((v) => day(v._at) === day(Date.now())).length,
+    visits: visits.reduce((n, v) => n + (v.visits || 1), 0),
+    places: Object.entries(places).sort((x, y) => y[1] - x[1]).slice(0, 15),
+    recent: visits.slice(0, 15).map((v) => ({ city: v.city, country: v.country, at: v._at, visits: v.visits })),
+    interests: await count('interest'),
+    interestedMembers: new Set(interests.map((i) => i.senderId)).size,
+    accepted: interests.filter((i) => i.status === 'accepted').length,
+    messages: await count('msg'),
+    favourites: favs.reduce((n, f) => n + (f.list?.length || 0), 0),
+    favouriteMembers: favs.filter((f) => f.list?.length).length,
+  };
+}
+
 async function adminChanges(db, changes) {
   for (const x of items(changes, 'messages')) {
     const old = await one(db, 'msg', x.id);
@@ -84,8 +118,12 @@ async function adminChanges(db, changes) {
 export default async function handler(req, res) {
   if (!guard(req, res)) return;
   const db = adminClient();
-  const { token, changes } = req.body || {};
+  const { token, changes, visit } = req.body || {};
   try {
+    if (visit) {
+      if (ID.test(visit)) await recordVisit(db, req, visit);
+      return res.status(200).json({ ok: true });
+    }
     if (token) {
       let session = null;
       try { session = verifyAdminToken(token); } catch {}
@@ -97,6 +135,7 @@ export default async function handler(req, res) {
         reports: strip(await list(db, 'report')),
         chatLog: strip(await list(db, 'chatlog')),
         chatBans: await bansOf(db),
+        stats: await adminStats(db),
       });
     }
     const bearer = String(req.headers.authorization || '').replace(/^Bearer /, '');
@@ -106,6 +145,7 @@ export default async function handler(req, res) {
     const { data: me } = await db.from('profiles').select('status').eq('id', uid).maybeSingle();
     const refused = [];
     if (me && me.status !== 'blocked') await memberChanges(db, uid, changes, refused);
+    if (me && Array.isArray(changes?.favourites)) await save(db, 'fav', { id: uid, list: changes.favourites.filter((v) => ID.test(v)).slice(0, 500) });
     const interests = await list(db, 'interest', (q) => q.or(`data->>senderId.eq.${uid},data->>receiverId.eq.${uid}`));
     const ids = interests.map((i) => i.id);
     const messages = ids.length ? await list(db, 'msg', (q) => q.in('data->>interestId', ids)) : [];
@@ -115,6 +155,7 @@ export default async function handler(req, res) {
       messages: strip(messages).reverse(),
       notifications: strip(await list(db, 'notif', (q) => q.eq('data->>userId', uid))),
       chatBans: (await bansOf(db)).includes(uid) ? [uid] : [],
+      favourites: (await one(db, 'fav', uid))?.list || [],
     });
   } catch (err) {
     console.error('social error:', err);

@@ -24,5 +24,6 @@ export async function purgeMember(db, uid) {
     await db.from('admin_settings').delete().like('id', 's:msg:%').eq('data->>interestId', i.id);
     await drop(db, 'interest', i.id);
   }
+  await drop(db, 'fav', uid);
   await db.from('admin_settings').delete().like('id', 's:notif:%').eq('data->>userId', uid);
 }

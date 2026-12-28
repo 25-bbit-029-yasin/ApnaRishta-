@@ -24,6 +24,7 @@ import { blockedInChat } from './lib/chatGuard.js';
 import { visibleTo, deleteForMe, deleteForEveryone } from './lib/chatDelete.js';
 import { AdminLogin, AdminCredentials } from './admin.jsx';
 import { AdminAlerts } from './alerts.jsx';
+import { AdminStats, FeaturedPanel } from './adminStats.jsx';
 import { AdminChats } from './adminChats.jsx';
 import { AiSettings } from './aiSettings.jsx';
 import { aiBlocks, reportAttempt, adminAlerts } from './lib/aiApi.js';
@@ -200,7 +201,8 @@ export default function App() {
   // Interests, Favourites, Dual Notifications & In-App Chat Messages
   const [interests, setInterests] = useSyncedState('apna_rishta_interests_v1', []);
 
-  const [favourites, setFavourites] = useState([]);
+  const [favourites, setFavourites] = useSyncedState('apna_rishta_favs_v1', []);
+  const [adminStats, setAdminStats] = useState([]); // filled from the server for the admin dashboard
 
   const [notifications, setNotifications] = useSyncedState('apna_rishta_notifications_v1', []);
 
@@ -260,6 +262,18 @@ export default function App() {
   // still has numbers to show instantly) and push to Supabase so every
   // visitor's counters are shared across everyone, not just their own browser.
 
+
+  // live site: count this visit once per browser session (the admin address is not counted)
+  useEffect(() => {
+    if (LOCAL_MODE || window.location.hash === '#score-admin') return;
+    try {
+      if (sessionStorage.getItem('apna_rishta_visit')) return;
+      let id = localStorage.getItem('apna_rishta_visitor');
+      if (!id) { id = `v-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`; localStorage.setItem('apna_rishta_visitor', id); }
+      sessionStorage.setItem('apna_rishta_visit', '1');
+      fetch('/api/social', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ visit: id }) }).catch(() => {});
+    } catch {}
+  }, []);
 
   // The owner's admin panel has no link anywhere; it opens from the address
   useEffect(() => {
@@ -597,6 +611,7 @@ export default function App() {
   useServerSync(syncAs, adminToken, {
     interests: [interests, setInterests], messages: [chatMessages, setChatMessages], notifications: [notifications, setNotifications],
     reports: [reports, setReports], chatLog: [chatLog, setChatLog], chatBans: [chatBans, setChatBans],
+    favourites: [favourites, setFavourites], stats: [adminStats, setAdminStats],
   }, (what) => { if (what.includes('message')) notify(t.chatBlockedWarning, 'error'); });
 
   // live site: alerts are kept on the server, so the admin sees them from any device
@@ -621,6 +636,14 @@ export default function App() {
       setActiveView((v) => (v === 'admin' ? v : 'home'));
     }
   }, [profiles, currentUser]);
+
+  const toggleFeatured = async (p) => {
+    const featured = !p.isFeatured;
+    const result = await adminAction(adminToken, 'feature', { profileId: p.id, featured });
+    if (result.error) return notify(result.error, 'error');
+    setProfiles((prev) => prev.map((item) => (item.id === p.id ? { ...item, isFeatured: featured } : item)));
+    notify(featured ? `${p.firstName} is now featured on the home page.` : `${p.firstName} removed from featured.`);
+  };
 
   const handleAlertAction = async (alert, kind) => {
     const id = alert.fromId;
@@ -2374,7 +2397,7 @@ export default function App() {
       {/* FLOATING SIDE DOCK FOR LOGGED-IN MEMBERS (FAVOURITES / INTERESTS / CHAT) */}
       {/* ===================================================================== */}
       {currentUser && activeView !== 'admin' && (
-        <div data-dock className={`side-dock ${activeView === 'dashboard' || activeView === 'admin' ? 'max-md:!hidden' : ''} fixed z-30 flex gap-2 p-1.5 rounded-full max-md:bottom-3 max-md:left-1/2 max-md:-translate-x-1/2 md:flex-col md:end-3 md:top-1/2 md:-translate-y-1/2`}>
+        <div data-dock className="side-dock fixed z-30 flex flex-col gap-2 p-1.5 rounded-full end-1 md:end-3 top-1/2 -translate-y-1/2">
           <button
             onClick={() => setActiveDrawer('favourites')}
             title={t.favouritesBtn}
@@ -2525,7 +2548,7 @@ export default function App() {
               </section>
 
               {/* SECTION 2: FEATURED PROFILES */}
-              <section className="space-y-6">
+              {featuredProfiles.length > 0 && <section className="space-y-6">
                 <div>
                   <span className="text-xs font-semibold uppercase tracking-widest text-[#493B42]/60">
                     {t.curatedKicker}
@@ -2540,7 +2563,7 @@ export default function App() {
                     <ProfileCard key={profile.id} profile={profile} />
                   ))}
                 </div>
-              </section>
+              </section>}
 
               {/* SECTION 3: RECENTLY ADDED PROFILES */}
               <section className="space-y-6">
@@ -2939,11 +2962,15 @@ export default function App() {
                   ))}
                 </div>
 
+                <AdminStats stats={LOCAL_MODE ? null : adminStats} local={{ interests, messages: chatMessages, favourites }} />
+
                 </>)}
 
                 {adminTab === 'settings' && <SiteSettings site={site} onSave={saveSite} notify={notify} />}
                 {adminTab === 'ai' && <AiSettings token={adminToken} notify={notify} activity={alerts.slice(0, 20).map((x) => ({ from: x.fromName, to: x.toName, text: x.text, at: x.at }))} />}
                 {adminTab === 'settings' && <PageEditor pages={customPages} setPages={setCustomPages} notify={notify} />}
+
+                {adminTab === 'profiles' && <FeaturedPanel profiles={profiles} onToggle={toggleFeatured} />}
 
                 {/* Member Registry Moderation Table */}
                 {adminTab === 'profiles' && (() => {
@@ -2995,6 +3022,11 @@ export default function App() {
                             {marriageInfo('en', p) && <p className="mt-1">{p.maritalStatus} • {marriageInfo('en', p)}</p>}
                           </td>
                           <td className="py-2.5 px-2 text-end space-x-1.5">
+                            {p.status === 'approved' && (
+                              <button onClick={() => toggleFeatured(p)} className={`px-2 py-1 rounded-lg text-[11px] font-semibold ${p.isFeatured ? 'bg-amber-400 text-[#3B2331]' : 'bg-[#FFF1F5] text-[#493B42]'}`}>
+                                {p.isFeatured ? '★ Featured' : '☆ Feature'}
+                              </button>
+                            )}
                             {p.reopenRequest && [true, false].map((accept) => (
                               <button key={String(accept)}
                                 onClick={async () => {

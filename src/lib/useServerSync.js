@@ -42,7 +42,12 @@ export function useServerSync(who, token, lists, onRefused) {
         const changes = {};
         if (known.current) {
           for (const [name, value] of Object.entries(sent)) {
-            if (name === 'chatBans') { if (who === 'admin' && !same(value, known.current.chatBans || [])) changes.chatBans = value; continue; }
+            if (name === 'stats') continue;
+            // plain lists of ids are sent whole: bans by the admin, favourites by the member
+            if (name === 'chatBans' || name === 'favourites') {
+              if ((who === 'admin') === (name === 'chatBans') && !same(value, known.current[name] || [])) changes[name] = value;
+              continue;
+            }
             const old = byId(known.current[name]);
             const changed = value.filter((x) => !same(x, old.get(x.id)));
             if (changed.length) changes[name] = changed;
@@ -61,7 +66,7 @@ export function useServerSync(who, token, lists, onRefused) {
         for (const [name, [, set]] of Object.entries(live.current)) {
           if (!body[name]) continue;
           set((current) => {
-            const next = name === 'chatBans' ? (same(current, sent[name]) ? body[name] : current) : merge(body[name], current, sent[name], name === 'messages');
+            const next = name === 'stats' ? body[name] : name === 'chatBans' || name === 'favourites' ? (same(current, sent[name]) ? body[name] : current) : merge(body[name], current, sent[name], name === 'messages');
             return same(next, current) ? current : next;
           });
         }
