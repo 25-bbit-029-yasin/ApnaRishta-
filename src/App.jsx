@@ -805,7 +805,12 @@ export default function App() {
           <div className="absolute inset-0 bg-gradient-to-t from-[#493B42]/75 via-transparent to-transparent" />
 
           <div className="absolute top-3 inset-x-3 flex items-center justify-between gap-2">
-            <div>
+            <div className="flex flex-col items-start gap-1">
+              {profile.isFeatured && (
+                <span data-featured-badge className="px-3 py-1 text-[11px] font-bold rounded-full bg-amber-400 text-[#3B2331] shadow">
+                  ★ {lang === 'ur' ? 'نمایاں' : lang === 'hi' ? 'फ़ीचर्ड' : 'Featured'}
+                </span>
+              )}
               {profile.rishtaDone && (
                 <span data-done className="px-3 py-1 text-[11px] font-bold rounded-full bg-emerald-600 text-white flex items-center gap-1 shadow">
                   <CheckCircle2 className="w-3.5 h-3.5" /> {t.doneBadge}

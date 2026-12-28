@@ -20,9 +20,9 @@ export function useSoundUnlock() {
 
 // each note: [start pitch, end pitch, delay, length, loudness]
 const TONES = {
-  sent: [[1500, 1200, 0, 0.035, 0.018]], // my own message: a barely heard tick
-  open: [[520, 760, 0, 0.11, 0.06]], // that chat is open: a soft pop
-  alert: [[880, 880, 0, 0.3, 0.11], [1760, 1760, 0, 0.12, 0.018], [1318.5, 1318.5, 0.13, 0.5, 0.1], [2637, 2637, 0.13, 0.18, 0.014]], // chat closed: two gentle bells
+  sent: [[520, 760, 0, 0.12, 0.12]], // my own message goes: a soft pop
+  open: [[1500, 1200, 0, 0.07, 0.08]], // received while that chat is open: a light tick
+  alert: [[880, 880, 0, 0.3, 0.11], [1760, 1760, 0, 0.12, 0.018], [1318.5, 1318.5, 0.13, 0.5, 0.1], [2637, 2637, 0.13, 0.18, 0.014]], // received, chat closed: two gentle bells
 };
 
 export function playTone(kind) {
