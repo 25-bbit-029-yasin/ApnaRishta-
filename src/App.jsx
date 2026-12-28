@@ -20,11 +20,14 @@ import {
 // ============================================================================
 import { GEO_DATA, QUALIFICATIONS_LIST, HEIGHT_OPTIONS, LANGUAGES, TRANSLATIONS, getT, calculateAge, containsRestrictedContactInfo, } from './data.js';
 import { SearchableSelect, BrandEmblem, GlassPopup, GlassSelect, useStableComponent, useSyncedState } from './components.jsx';
-import { blockedInChat } from './lib/chatGuard.js';
+import { blockedInChat, suspicious } from './lib/chatGuard.js';
 import { visibleTo, deleteForMe, deleteForEveryone } from './lib/chatDelete.js';
 import { AdminLogin, AdminCredentials } from './admin.jsx';
 import { AdminAlerts } from './alerts.jsx';
 import { Photo, useImageGuard } from './photo.jsx';
+import { MyStats } from './myStats.jsx';
+import { playTone, useSoundUnlock } from './lib/sound.js';
+import { recordView } from './lib/views.js';
 import { AdminStats, FeaturedPanel } from './adminStats.jsx';
 import { AdminChats } from './adminChats.jsx';
 import { AiSettings } from './aiSettings.jsx';
@@ -204,6 +207,7 @@ export default function App() {
 
   const [favourites, setFavourites] = useSyncedState('apna_rishta_favs_v1', []);
   const [adminStats, setAdminStats] = useState([]); // filled from the server for the admin dashboard
+  const [myStats, setMyStats] = useState([]); // visitors, interested and favourites of my own profile
 
   const [notifications, setNotifications] = useSyncedState('apna_rishta_notifications_v1', []);
 
@@ -265,6 +269,12 @@ export default function App() {
 
 
   useImageGuard();
+
+  // live site: a member opened someone's profile
+  useEffect(() => {
+    if (LOCAL_MODE || activeView !== 'profile-detail' || !selectedProfileId || !currentUser?.id || selectedProfileId === currentUser.id) return;
+    recordView(selectedProfileId).catch(() => {});
+  }, [activeView, selectedProfileId, currentUser?.id]);
 
   // live site: count this visit once per browser session (the admin address is not counted)
   useEffect(() => {
@@ -614,7 +624,7 @@ export default function App() {
   useServerSync(syncAs, adminToken, {
     interests: [interests, setInterests], messages: [chatMessages, setChatMessages], notifications: [notifications, setNotifications],
     reports: [reports, setReports], chatLog: [chatLog, setChatLog], chatBans: [chatBans, setChatBans],
-    favourites: [favourites, setFavourites], stats: [adminStats, setAdminStats],
+    favourites: [favourites, setFavourites], stats: [adminStats, setAdminStats], mine: [myStats, setMyStats],
   }, (what) => { if (what.includes('message')) notify(t.chatBlockedWarning, 'error'); });
 
   // live site: alerts are kept on the server, so the admin sees them from any device
@@ -703,7 +713,8 @@ export default function App() {
     const draft = chatInput;
     const recent = chatMessages.filter((m) => m.interestId === activeRel.id && m.senderId === currentUser.id).slice(-6).map((m) => m.guardText ?? m.text);
     let blocked = blockedInChat(draft, recent);
-    if (!blocked) {
+    // only doubtful messages wait for the AI; ordinary ones go at once
+    if (!blocked && suspicious([...recent.slice(-2), draft].join(' '))) {
       sendingRef.current = true;
       try { blocked = await aiBlocks(draft.trim(), recent); } catch {} finally { sendingRef.current = false; }
     }
@@ -1905,10 +1916,19 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', check);
   }, []);
 
+  useSoundUnlock();
+  const rung = useRef(new Set());
+
   // double tick: the receiver has the site open
   useEffect(() => {
     if (!currentUser) return;
     const isNew = (m) => m.senderId !== currentUser.id && (!m.status || m.status === 'sent') && acceptedConnections.some((c) => c.id === m.interestId);
+    const fresh = chatMessages.filter((m) => isNew(m) && !rung.current.has(m.id));
+    if (fresh.length) {
+      fresh.forEach((m) => rung.current.add(m.id));
+      // a soft pop while the chat is on screen, a longer ring otherwise
+      playTone(activeDrawer === 'chat' && tabVisible ? 'soft' : 'ring');
+    }
     if (chatMessages.some(isNew)) setChatMessages((prev) => prev.map((m) => (isNew(m) ? { ...m, status: 'delivered' } : m)));
   }, [chatMessages, currentUser, acceptedConnections]);
 
@@ -2841,6 +2861,8 @@ export default function App() {
                   className={`w-full py-3.5 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 border transition ${currentUser.rishtaDone ? 'bg-white border-emerald-300 text-emerald-800' : 'bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white shadow-lg'}`}>
                   <CheckCircle2 className="w-5 h-5" /> {currentUser.rishtaDone ? (currentUser.reopenRequest ? word(lang, 'waiting') : word(lang, 'ask')) : t.doneBtn}
                 </button>
+
+                <MyStats lang={lang} stats={LOCAL_MODE ? null : myStats} />
 
                 <div data-my-profile className="glass-3d rounded-3xl overflow-hidden">
                   <div className="p-6 sm:p-8 flex flex-col sm:flex-row items-center gap-5 border-b border-[#B8909E]/30">

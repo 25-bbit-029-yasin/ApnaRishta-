@@ -17,6 +17,25 @@ function merge(server, current, sent, atEnd) {
   return atEnd ? [...out.values(), ...added] : [...added, ...out.values()];
 }
 
+const RANK = { sent: 0, delivered: 1, seen: 2 };
+// add or update one message; a tick never goes backwards
+function put(list, message) {
+  const at = list.findIndex((m) => m.id === message.id);
+  if (at < 0) return [...list, message];
+  const old = list[at];
+  if ((RANK[message.status] || 0) <= (RANK[old.status] || 0) && !(message.deleted && !old.deleted)) return list;
+  const next = [...list];
+  next[at] = { ...old, ...message };
+  return next;
+}
+
+async function call(body) {
+  const token = (await supabase.auth.getSession()).data.session?.access_token || '';
+  const res = await fetch('/api/social', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error('not sent');
+  return res.json();
+}
+
 export function useServerSync(who, token, lists, onRefused) {
   const live = useRef(lists);
   live.current = lists;
@@ -26,12 +45,21 @@ export function useServerSync(who, token, lists, onRefused) {
   const owner = useRef('');
   const again = useRef(false);
   const lastRun = useRef(0);
+  const flying = useRef(new Set()); // messages and ticks on their way by the short route
+  const fresh = useRef(new Map()); // just sent or pushed: an older answer must not remove them
+
+  const remember = (message) => {
+    fresh.current.set(message.id, { message, at: Date.now() });
+    if (known.current) known.current = { ...known.current, messages: put(known.current.messages || [], message) };
+  };
 
   useEffect(() => {
     // another person on this browser must never see the previous one's messages
     if (owner.current !== who) {
       if (who || owner.current) for (const [, set] of Object.values(live.current)) set([]);
       known.current = null;
+      flying.current.clear();
+      fresh.current.clear();
       owner.current = who;
     }
     if (!who) return undefined;
@@ -49,14 +77,14 @@ export function useServerSync(who, token, lists, onRefused) {
         const changes = {};
         if (known.current) {
           for (const [name, value] of Object.entries(sent)) {
-            if (name === 'stats') continue;
+            if (name === 'stats' || name === 'mine') continue;
             // plain lists of ids are sent whole: bans by the admin, favourites by the member
             if (name === 'chatBans' || name === 'favourites') {
               if ((who === 'admin') === (name === 'chatBans') && !same(value, known.current[name] || [])) changes[name] = value;
               continue;
             }
             const old = byId(known.current[name]);
-            const changed = value.filter((x) => !same(x, old.get(x.id)));
+            const changed = value.filter((x) => !same(x, old.get(x.id)) && !(name === 'messages' && flying.current.has(x.id)));
             if (changed.length) changes[name] = changed;
           }
           const kept = byId(sent.interests);
@@ -69,13 +97,26 @@ export function useServerSync(who, token, lists, onRefused) {
         const body = await res.json();
         if (!res.ok || stopped) return;
         // instant signal from the server when the other person sends, accepts or reads something
-        if (body.channel && !channel) channel = supabase.channel(body.channel).on('broadcast', { event: 'ping' }, () => run.current()).subscribe();
+        if (body.channel && !channel) {
+          channel = supabase.channel(body.channel)
+            .on('broadcast', { event: 'ping' }, () => run.current())
+            // the message itself arrives here, without waiting for a check
+            .on('broadcast', { event: 'msg' }, ({ payload }) => {
+              if (stopped || !payload?.message) return;
+              remember(payload.message);
+              live.current.messages[1]((list) => put(list, payload.message));
+            })
+            .subscribe();
+        }
+        for (const [id, f] of fresh.current) if (Date.now() - f.at > 20000) fresh.current.delete(id);
+        if (body.messages) body.messages = [...fresh.current.values()].reduce((all, f) => put(all, f.message), body.messages);
+        if (sent.messages && flying.current.size) sent.messages = sent.messages.filter((m) => !flying.current.has(m.id));
         // lists the server does not send back to this person count as delivered once accepted
         known.current = { ...sent, ...body };
         for (const [name, [, set]] of Object.entries(live.current)) {
           if (!body[name]) continue;
           set((current) => {
-            const next = name === 'stats' ? body[name] : name === 'chatBans' || name === 'favourites' ? (same(current, sent[name]) ? body[name] : current) : merge(body[name], current, sent[name], name === 'messages');
+            const next = name === 'stats' || name === 'mine' ? (same(current, body[name]) ? current : body[name]) : name === 'chatBans' || name === 'favourites' ? (same(current, sent[name]) ? body[name] : current) : merge(body[name], current, sent[name], name === 'messages');
             return same(next, current) ? current : next;
           });
         }
@@ -97,11 +138,40 @@ export function useServerSync(who, token, lists, onRefused) {
     };
   }, [who, token]);
 
+  // chat takes the short route the moment something changes on screen
+  const messages = lists.messages[0];
+  useEffect(() => {
+    if (!who || who === 'admin' || !known.current) return;
+    const old = byId(known.current.messages);
+    const acks = { delivered: [], seen: [] };
+    for (const m of messages) {
+      if (flying.current.has(m.id)) continue;
+      const before = old.get(m.id);
+      if (m.senderId === who && !before && m.status === 'sent') {
+        flying.current.add(m.id);
+        call({ send: m }).then((r) => {
+          if (owner.current !== who) return;
+          if (r.ok) return remember(m);
+          live.current.messages[1]((list) => list.filter((x) => x.id !== m.id));
+          onRefused(['message']);
+        }).catch(() => {}).finally(() => flying.current.delete(m.id)); // if it failed, the regular check sends it
+      } else if (m.senderId !== who && before && acks[m.status] && RANK[m.status] > (RANK[before.status] || 0)) {
+        acks[m.status].push(m);
+      }
+    }
+    for (const [status, list] of Object.entries(acks)) {
+      if (!list.length) continue;
+      list.forEach((m) => flying.current.add(m.id));
+      call({ ack: { ids: list.map((m) => m.id), status } }).then(() => { if (owner.current === who) list.forEach(remember); })
+        .catch(() => {}).finally(() => list.forEach((m) => flying.current.delete(m.id)));
+    }
+  }, [messages]);
+
   // send a change soon after it is made
   const values = Object.values(lists).map(([value]) => value);
   useEffect(() => {
     if (!who || !known.current) return undefined;
-    const soon = setTimeout(() => run.current(), 100);
+    const soon = setTimeout(() => run.current(), 250);
     return () => clearTimeout(soon);
   }, values);
 }

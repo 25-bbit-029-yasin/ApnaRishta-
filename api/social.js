@@ -14,7 +14,7 @@ const bansOf = async (db) => (await one(db, 'bans', 'all'))?.list || [];
 // A private live channel per member. The server only says "something new", never what; the screen then asks as usual.
 const channelOf = (uid) => `ar-${crypto.createHmac('sha256', String(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '')).update(uid).digest('hex').slice(0, 32)}`;
 
-async function ping(uids) {
+async function ping(uids, payload = {}, event = 'ping') {
   if (!uids.size) return;
   const base = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const secret = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -22,12 +22,55 @@ async function ping(uids) {
     await fetch(`${base}/realtime/v1/api/broadcast`, {
       method: 'POST',
       headers: { apikey: secret, Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: [...uids].map((id) => ({ topic: channelOf(id), event: 'ping', payload: {} })) }),
+      body: JSON.stringify({ messages: [...uids].map((id) => ({ topic: channelOf(id), event, payload })) }),
       signal: AbortSignal.timeout(2000),
     });
   } catch (err) {
     console.error('ping not sent:', err.message); // the screens still check by themselves every few seconds
   }
+}
+
+// The short way for chat: everything is checked at once, saved, and pushed straight to the other person.
+async function quickSend(db, uid, x) {
+  const [profile, rel, bans, old, mine] = await Promise.all([
+    db.from('profiles').select('status').eq('id', uid).maybeSingle(),
+    one(db, 'interest', str(x.interestId, 80)),
+    bansOf(db),
+    one(db, 'msg', x.id),
+    list(db, 'msg', (q) => q.eq('data->>interestId', str(x.interestId, 80)).eq('data->>senderId', uid)),
+  ]);
+  if (old) return old.senderId === uid;
+  const text = str(x.text, 2000).trim();
+  const recent = mine.slice(0, 6).reverse().map((m) => m.guardText ?? m.text);
+  if (!profile.data || profile.data.status === 'blocked' || !rel || (rel.senderId !== uid && rel.receiverId !== uid) || rel.status !== 'accepted' || bans.includes(uid) || !text || blockedInChat(text, recent)) return false;
+  const message = { id: x.id, interestId: rel.id, senderId: uid, status: 'sent', text, time: str(x.time, 20) };
+  await save(db, 'msg', message);
+  await ping(new Set([rel.senderId === uid ? rel.receiverId : rel.senderId]), { message }, 'msg');
+  return true;
+}
+
+// delivered / seen ticks, told to the sender at once
+async function quickAck(db, uid, ids, status) {
+  await Promise.all(ids.map(async (id) => {
+    const old = await one(db, 'msg', id);
+    if (!old || old.senderId === uid || old.status === 'seen' || old.status === status) return;
+    const rel = await one(db, 'interest', old.interestId);
+    if (!rel || (rel.senderId !== uid && rel.receiverId !== uid)) return;
+    const { _at, ...message } = old;
+    await save(db, 'msg', { ...old, status });
+    await ping(new Set([old.senderId]), { message: { ...message, status } }, 'msg');
+  }));
+}
+
+// numbers a member sees about their own profile
+async function myNumbers(db, uid, interests) {
+  const [views, favs] = await Promise.all([list(db, 'view', (q) => q.eq('data->>target', uid)), list(db, 'fav')]);
+  return {
+    visitors: views.length,
+    views: views.reduce((n, v) => n + (v.count || 1), 0),
+    interested: interests.filter((i) => i.receiverId === uid).length,
+    favourites: favs.filter((f) => f.list?.includes(uid)).length,
+  };
 }
 
 async function memberChanges(db, uid, changes, refused, touched) {
@@ -167,6 +210,21 @@ export default async function handler(req, res) {
     const { data: who } = bearer ? await db.auth.getUser(bearer) : { data: null };
     const uid = who?.user?.id;
     if (!uid) return res.status(401).json({ error: 'Please log in again.' });
+    const { send, ack, view } = req.body || {};
+    if (send) return res.status(200).json({ ok: ID.test(send.id) && await quickSend(db, uid, send) });
+    if (ack) {
+      if (['delivered', 'seen'].includes(ack.status)) await quickAck(db, uid, (Array.isArray(ack.ids) ? ack.ids : []).filter((v) => ID.test(v)).slice(0, 50), ack.status);
+      return res.status(200).json({ ok: true });
+    }
+    if (view) {
+      const target = str(view, 80);
+      if (ID.test(target) && target !== uid) {
+        const id = `${target}.${uid}`;
+        const old = await one(db, 'view', id);
+        await save(db, 'view', { id, target, viewer: uid, count: (old?.count || 0) + 1 });
+      }
+      return res.status(200).json({ ok: true });
+    }
     const { data: me } = await db.from('profiles').select('status').eq('id', uid).maybeSingle();
     const refused = [];
     const touched = new Set();
@@ -190,6 +248,7 @@ export default async function handler(req, res) {
       notifications: strip(notifications),
       chatBans: bans.includes(uid) ? [uid] : [],
       favourites: fav?.list || [],
+      mine: await myNumbers(db, uid, interests),
     });
   } catch (err) {
     console.error('social error:', err);
