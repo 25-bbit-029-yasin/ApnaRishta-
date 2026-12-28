@@ -1,4 +1,5 @@
 // Shared interests, chat, notifications and reports. The server decides what each person may change and see.
+import crypto from 'node:crypto';
 import { adminClient, guard } from './_lib/supabase.js';
 import { verifyAdminToken } from './_lib/adminToken.js';
 import { list, one, save, drop } from './_lib/social.js';
@@ -10,22 +11,43 @@ const items = (changes, name) => (Array.isArray(changes?.[name]) ? changes[name]
 const strip = (all) => all.map(({ _at, ...x }) => x);
 const bansOf = async (db) => (await one(db, 'bans', 'all'))?.list || [];
 
-async function memberChanges(db, uid, changes, refused) {
+// A private live channel per member. The server only says "something new", never what; the screen then asks as usual.
+const channelOf = (uid) => `ar-${crypto.createHmac('sha256', String(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '')).update(uid).digest('hex').slice(0, 32)}`;
+
+async function ping(uids) {
+  if (!uids.size) return;
+  const base = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
+  const secret = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  try {
+    await fetch(`${base}/realtime/v1/api/broadcast`, {
+      method: 'POST',
+      headers: { apikey: secret, Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [...uids].map((id) => ({ topic: channelOf(id), event: 'ping', payload: {} })) }),
+      signal: AbortSignal.timeout(2000),
+    });
+  } catch (err) {
+    console.error('ping not sent:', err.message); // the screens still check by themselves every few seconds
+  }
+}
+
+async function memberChanges(db, uid, changes, refused, touched) {
+  const tell = (rel) => touched.add(rel.senderId === uid ? rel.receiverId : rel.senderId);
   const banned = (await bansOf(db)).includes(uid);
   for (const x of items(changes, 'interests')) {
     const old = await one(db, 'interest', x.id);
     if (old) {
-      if (old.receiverId === uid && ['accepted', 'declined', 'rejected'].includes(x.status)) await save(db, 'interest', { ...old, status: x.status });
+      if (old.receiverId === uid && ['accepted', 'declined', 'rejected'].includes(x.status)) { await save(db, 'interest', { ...old, status: x.status }); tell(old); }
       continue;
     }
     const { data: other } = await db.from('profiles').select('status').eq('id', str(x.receiverId, 80)).maybeSingle();
     const both = await list(db, 'interest', (q) => q.in('data->>senderId', [uid, str(x.receiverId, 80)]).in('data->>receiverId', [uid, str(x.receiverId, 80)]));
     if (x.senderId !== uid || x.receiverId === uid || other?.status !== 'approved' || both.length) { refused.push('interest'); continue; }
     await save(db, 'interest', { id: x.id, senderId: uid, receiverId: x.receiverId, status: 'pending', directContactUnlocked: false, createdAt: str(x.createdAt, 30), message: 'Hi, I would like to connect our family via Apna Rishta.' });
+    touched.add(x.receiverId);
   }
   for (const id of (Array.isArray(changes?.withdrawn) ? changes.withdrawn : []).slice(0, 50)) {
     const old = await one(db, 'interest', str(id, 80));
-    if (old?.senderId === uid) await drop(db, 'interest', old.id);
+    if (old?.senderId === uid) { await drop(db, 'interest', old.id); tell(old); }
   }
   for (const x of items(changes, 'messages')) {
     const old = await one(db, 'msg', x.id);
@@ -37,6 +59,7 @@ async function memberChanges(db, uid, changes, refused) {
       if (old.senderId !== uid && ['delivered', 'seen'].includes(x.status) && old.status !== 'seen') next.status = x.status;
       if (old.senderId === uid && x.deleted && !old.deleted) Object.assign(next, { deleted: true, text: '', guardText: old.guardText ?? old.text });
       await save(db, 'msg', next);
+      tell(rel);
       continue;
     }
     const before = await list(db, 'msg', (q) => q.eq('data->>interestId', rel.id).eq('data->>senderId', uid));
@@ -44,6 +67,7 @@ async function memberChanges(db, uid, changes, refused) {
     const text = str(x.text, 2000).trim();
     if (x.senderId !== uid || rel.status !== 'accepted' || banned || !text || blockedInChat(text, recent)) { refused.push('message'); continue; }
     await save(db, 'msg', { id: x.id, interestId: rel.id, senderId: uid, status: 'sent', text, time: str(x.time, 20) });
+    tell(rel);
   }
   for (const x of items(changes, 'notifications')) {
     const old = await one(db, 'notif', x.id);
@@ -54,6 +78,7 @@ async function memberChanges(db, uid, changes, refused) {
       if (!linked.length || blockedInChat(str(x.bodyEn), []) ) continue;
     }
     await save(db, 'notif', { id: x.id, userId: to, titleEn: str(x.titleEn, 120), titleUr: str(x.titleUr, 120), bodyEn: str(x.bodyEn), bodyUr: str(x.bodyUr), read: false, time: str(x.time, 30) });
+    if (to !== uid) touched.add(to);
   }
   for (const x of items(changes, 'reports')) {
     if (await one(db, 'report', x.id)) continue;
@@ -144,18 +169,27 @@ export default async function handler(req, res) {
     if (!uid) return res.status(401).json({ error: 'Please log in again.' });
     const { data: me } = await db.from('profiles').select('status').eq('id', uid).maybeSingle();
     const refused = [];
-    if (me && me.status !== 'blocked') await memberChanges(db, uid, changes, refused);
+    const touched = new Set();
+    if (me && me.status !== 'blocked') await memberChanges(db, uid, changes, refused, touched);
     if (me && Array.isArray(changes?.favourites)) await save(db, 'fav', { id: uid, list: changes.favourites.filter((v) => ID.test(v)).slice(0, 500) });
-    const interests = await list(db, 'interest', (q) => q.or(`data->>senderId.eq.${uid},data->>receiverId.eq.${uid}`));
+    await ping(touched);
+    // read everything at the same time, so the answer comes back quickly
+    const [interests, notifications, bans, fav] = await Promise.all([
+      list(db, 'interest', (q) => q.or(`data->>senderId.eq.${uid},data->>receiverId.eq.${uid}`)),
+      list(db, 'notif', (q) => q.eq('data->>userId', uid)),
+      bansOf(db),
+      one(db, 'fav', uid),
+    ]);
     const ids = interests.map((i) => i.id);
     const messages = ids.length ? await list(db, 'msg', (q) => q.in('data->>interestId', ids)) : [];
     return res.status(200).json({
+      channel: channelOf(uid),
       refused,
       interests: strip(interests),
       messages: strip(messages).reverse(),
-      notifications: strip(await list(db, 'notif', (q) => q.eq('data->>userId', uid))),
-      chatBans: (await bansOf(db)).includes(uid) ? [uid] : [],
-      favourites: (await one(db, 'fav', uid))?.list || [],
+      notifications: strip(notifications),
+      chatBans: bans.includes(uid) ? [uid] : [],
+      favourites: fav?.list || [],
     });
   } catch (err) {
     console.error('social error:', err);

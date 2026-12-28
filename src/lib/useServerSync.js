@@ -24,6 +24,8 @@ export function useServerSync(who, token, lists, onRefused) {
   const busy = useRef(false);
   const run = useRef(() => {});
   const owner = useRef('');
+  const again = useRef(false);
+  const lastRun = useRef(0);
 
   useEffect(() => {
     // another person on this browser must never see the previous one's messages
@@ -34,9 +36,14 @@ export function useServerSync(who, token, lists, onRefused) {
     }
     if (!who) return undefined;
     let stopped = false;
+    let channel = null;
     run.current = async () => {
-      if (busy.current || stopped || document.hidden) return;
+      if (stopped) return;
+      // asked while a request is on its way: go again as soon as it is back
+      if (busy.current) { again.current = true; return; }
       busy.current = true;
+      again.current = false;
+      lastRun.current = Date.now();
       try {
         const sent = Object.fromEntries(Object.entries(live.current).map(([name, [value]]) => [name, value]));
         const changes = {};
@@ -61,6 +68,8 @@ export function useServerSync(who, token, lists, onRefused) {
         const res = await fetch('/api/social', { method: 'POST', headers, body: JSON.stringify({ changes, token: who === 'admin' ? token : undefined }) });
         const body = await res.json();
         if (!res.ok || stopped) return;
+        // instant signal from the server when the other person sends, accepts or reads something
+        if (body.channel && !channel) channel = supabase.channel(body.channel).on('broadcast', { event: 'ping' }, () => run.current()).subscribe();
         // lists the server does not send back to this person count as delivered once accepted
         known.current = { ...sent, ...body };
         for (const [name, [, set]] of Object.entries(live.current)) {
@@ -71,18 +80,28 @@ export function useServerSync(who, token, lists, onRefused) {
           });
         }
         if (body.refused?.length) onRefused(body.refused);
-      } catch {} finally { busy.current = false; }
+      } catch {} finally {
+        busy.current = false;
+        if (again.current && !stopped) setTimeout(() => run.current(), 50);
+      }
     };
     const first = setTimeout(() => run.current(), 150);
-    const timer = setInterval(() => run.current(), 5000);
-    return () => { stopped = true; busy.current = false; clearTimeout(first); clearInterval(timer); };
+    // the regular check is the back-up for the live signal; slower while the tab is in the background
+    const timer = setInterval(() => { if (!document.hidden || Date.now() - lastRun.current >= 20000) run.current(); }, 4000);
+    const back = () => { if (!document.hidden) run.current(); };
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      stopped = true; busy.current = false; clearTimeout(first); clearInterval(timer);
+      document.removeEventListener('visibilitychange', back);
+      if (channel) supabase.removeChannel(channel);
+    };
   }, [who, token]);
 
   // send a change soon after it is made
   const values = Object.values(lists).map(([value]) => value);
   useEffect(() => {
     if (!who || !known.current) return undefined;
-    const soon = setTimeout(() => run.current(), 400);
+    const soon = setTimeout(() => run.current(), 100);
     return () => clearTimeout(soon);
   }, values);
 }
