@@ -33,6 +33,9 @@ function put(list, message) {
   return next;
 }
 
+// requests the member cancelled; only these are removed on the server, never something merely missing from the screen
+export const cancelled = new Set();
+
 export async function socialCall(body) {
   const token = (await supabase.auth.getSession()).data.session?.access_token || '';
   const res = await fetch('/api/social', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
@@ -69,6 +72,7 @@ export function useServerSync(who, token, lists, onRefused) {
     if (!who) return undefined;
     let stopped = false;
     let channel = null;
+    let warned = false;
     run.current = async () => {
       if (stopped) return;
       // asked while a request is on its way: go again as soon as it is back
@@ -91,15 +95,16 @@ export function useServerSync(who, token, lists, onRefused) {
             const changed = value.filter((x) => !same(x, old.get(x.id)) && !(name === 'messages' && flying.current.has(x.id)));
             if (changed.length) changes[name] = changed;
           }
-          const kept = byId(sent.interests);
-          const gone = (known.current.interests || []).filter((i) => !kept.has(i.id)).map((i) => i.id);
-          if (gone.length) changes.withdrawn = gone;
+          if (cancelled.size) changes.withdrawn = [...cancelled];
         }
         const headers = { 'Content-Type': 'application/json' };
         if (who !== 'admin') headers.Authorization = `Bearer ${(await supabase.auth.getSession()).data.session?.access_token || ''}`;
-        const res = await fetch('/api/social', { method: 'POST', headers, body: JSON.stringify({ changes, token: who === 'admin' ? token : undefined }) });
+        const res = await fetch('/api/social', { method: 'POST', headers, body: JSON.stringify({ changes, token: who === 'admin' ? token : undefined, as: who === 'admin' ? undefined : who }) });
         const body = await res.json();
+        if (res.status === 409 && !warned) { warned = true; onRefused(['account']); }
         if (!res.ok || stopped) return;
+        (changes.withdrawn || []).forEach((id) => cancelled.delete(id));
+        if (body.interests && cancelled.size) body.interests = body.interests.filter((i) => !cancelled.has(i.id));
         // instant signal from the server when the other person sends, accepts or reads something
         if (body.channel && !channel) {
           channel = supabase.channel(body.channel)
@@ -153,7 +158,7 @@ export function useServerSync(who, token, lists, onRefused) {
       const before = old.get(m.id);
       if (m.senderId === who && !before && m.status === 'sent') {
         flying.current.add(m.id);
-        socialCall({ send: m }).then((r) => {
+        socialCall({ send: m, as: who }).then((r) => {
           if (owner.current !== who) return;
           if (r.ok) return remember(m);
           live.current.messages[1]((list) => list.filter((x) => x.id !== m.id));
@@ -166,7 +171,7 @@ export function useServerSync(who, token, lists, onRefused) {
     for (const [status, list] of Object.entries(acks)) {
       if (!list.length) continue;
       list.forEach((m) => flying.current.add(m.id));
-      socialCall({ ack: { ids: list.map((m) => m.id), status } }).then(() => { if (owner.current === who) list.forEach(remember); })
+      socialCall({ ack: { ids: list.map((m) => m.id), status }, as: who }).then(() => { if (owner.current === who) list.forEach(remember); })
         .catch(() => {}).finally(() => list.forEach((m) => flying.current.delete(m.id)));
     }
   }, [messages]);

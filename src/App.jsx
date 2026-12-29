@@ -1,4 +1,4 @@
-import { useServerSync } from './lib/useServerSync.js';
+import { useServerSync, cancelled } from './lib/useServerSync.js';
 import { accountAction } from './lib/account.js';
 import { word, marriageInfo } from './lib/words.js';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
@@ -205,15 +205,15 @@ export default function App() {
   // Real-time Visitor & Platform Telemetry for Admin Portal
 
   // Interests, Favourites, Dual Notifications & In-App Chat Messages
-  const [interests, setInterests] = useSyncedState('apna_rishta_interests_v1', []);
+  const [interests, setInterests] = useSyncedState('apna_rishta_interests_v1', [], LOCAL_MODE);
 
-  const [favourites, setFavourites] = useSyncedState('apna_rishta_favs_v1', []);
+  const [favourites, setFavourites] = useSyncedState('apna_rishta_favs_v1', [], LOCAL_MODE);
   const [adminStats, setAdminStats] = useState([]); // filled from the server for the admin dashboard
   const [myStats, setMyStats] = useState([]); // visitors, interested and favourites of my own profile
 
-  const [notifications, setNotifications] = useSyncedState('apna_rishta_notifications_v1', []);
+  const [notifications, setNotifications] = useSyncedState('apna_rishta_notifications_v1', [], LOCAL_MODE);
 
-  const [chatMessages, setChatMessages] = useSyncedState('apna_rishta_chat_v1', []);
+  const [chatMessages, setChatMessages] = useSyncedState('apna_rishta_chat_v1', [], LOCAL_MODE);
 
   const [reports, setReports] = useState([]);
 
@@ -557,6 +557,7 @@ export default function App() {
     if (!targetInterest) return;
 
     if (newStatus === 'withdrawn') {
+      if (!LOCAL_MODE) cancelled.add(interestId);
       setInterests((prev) => prev.filter((i) => i.id !== interestId));
       notify(t.msgWithdrawn);
       return;
@@ -619,8 +620,8 @@ export default function App() {
   };
 
   const [alerts, setAlerts] = useSyncedState('apna_rishta_alerts_v1', []);
-  const [chatBans, setChatBans] = useSyncedState('apna_rishta_chat_bans_v1', []);
-  const [chatLog, setChatLog] = useSyncedState('apna_rishta_chat_admin_log_v1', []);
+  const [chatBans, setChatBans] = useSyncedState('apna_rishta_chat_bans_v1', [], LOCAL_MODE);
+  const [chatLog, setChatLog] = useSyncedState('apna_rishta_chat_admin_log_v1', [], LOCAL_MODE);
 
   // live site: interests, chat, notifications and reports are shared through the server
   const syncAs = LOCAL_MODE ? '' : activeView === 'admin' ? (adminUnlocked && adminToken ? 'admin' : '') : (currentUser?.id || '');
@@ -628,7 +629,10 @@ export default function App() {
     interests: [interests, setInterests], messages: [chatMessages, setChatMessages], notifications: [notifications, setNotifications],
     reports: [reports, setReports], chatLog: [chatLog, setChatLog], chatBans: [chatBans, setChatBans],
     favourites: [favourites, setFavourites], stats: [adminStats, setAdminStats], mine: [myStats, setMyStats],
-  }, (what) => { if (what.includes('message')) notify(t.chatBlockedWarning, 'error'); });
+  }, (what) => {
+    if (what.includes('message')) notify(t.chatBlockedWarning, 'error');
+    if (what.includes('account')) notify('Another account is signed in on this browser. Refresh this page. Use a separate browser for each account.', 'error');
+  });
 
   // live site: alerts are kept on the server, so the admin sees them from any device
   useEffect(() => {
@@ -700,6 +704,23 @@ export default function App() {
 
   const sendingRef = useRef(false);
   const [editing, setEditing] = useState(null); // my own message being corrected
+  const [replying, setReplying] = useState(null); // the message being answered
+  const chatBox = useRef(null);
+  const swipe = useRef(null);
+  const replyWords = lang === 'ur' ? { reply: 'جواب دیں', to: 'کا جواب', you: 'آپ' } : lang === 'hi' ? { reply: 'जवाब दें', to: 'को जवाब', you: 'आप' } : { reply: 'Reply', to: 'Replying to', you: 'You' };
+  const quoteText = (m) => (!m || m.deleted ? t.msgWasDeleted : m.voice ? '🎤 Voice message' : m.text);
+  const startReply = (id) => {
+    if (editing) { setEditing(null); setChatInput(''); }
+    setReplying(id);
+    chatBox.current?.focus();
+  };
+  const showOriginal = (id) => {
+    const row = threadRef.current?.querySelector(`[data-msg="${id}"]`);
+    if (!row) return;
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    row.classList.add('msg-flash');
+    setTimeout(() => row.classList.remove('msg-flash'), 1200);
+  };
   const sentAt = (m) => Number(String(m.id).split('-')[1]) || 0;
   const canEdit = (m) => m.senderId === currentUser?.id && !m.deleted && !m.voice && !m.editedByAdmin && Date.now() - sentAt(m) < 24 * 60 * 60 * 1000;
 
@@ -755,6 +776,8 @@ export default function App() {
       return;
     }
     if (editing) setEditing(null);
+    const replyTo = replying && chatMessages.some((m) => m.id === replying && m.interestId === activeRel.id) ? replying : null;
+    setReplying(null);
     playTone('sent');
     setChatMessages((prev) => [
       ...prev,
@@ -765,6 +788,7 @@ export default function App() {
         status: 'sent',
         text: chatInput.trim(),
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        ...(replyTo && { replyTo }),
       },
     ]);
     setChatInput((v) => (v === draft ? '' : v));
@@ -3425,7 +3449,16 @@ export default function App() {
                                 return (
                                   <div
                                     key={msg.id}
-                                    className={`flex items-center gap-1 ${mine ? 'flex-row-reverse' : ''}`}
+                                    data-msg={msg.id}
+                                    // like WhatsApp: swipe a message sideways (or double-click it) to reply
+                                    onTouchStart={(e) => { swipe.current = [e.touches[0].clientX, e.touches[0].clientY]; }}
+                                    onTouchEnd={(e) => {
+                                      const [x, y] = swipe.current || [];
+                                      const dx = e.changedTouches[0].clientX - x;
+                                      if (!msg.deleted && Math.abs(dx) > 60 && Math.abs(e.changedTouches[0].clientY - y) < 40) startReply(msg.id);
+                                    }}
+                                    onDoubleClick={() => { if (!msg.deleted) startReply(msg.id); }}
+                                    className={`flex items-center gap-1 rounded-2xl ${mine ? 'flex-row-reverse' : ''}`}
                                   >
                                     <div
                                       className={`max-w-[80%] px-3.5 py-2 rounded-2xl text-xs ${
@@ -3434,6 +3467,15 @@ export default function App() {
                                           : 'bg-white border border-[#F3E5EB] text-[#493B42]'
                                       }`}
                                     >
+                                      {msg.replyTo && !msg.deleted && (() => {
+                                        const original = thread.find((m) => m.id === msg.replyTo);
+                                        return (
+                                          <button type="button" data-quote onClick={() => showOriginal(msg.replyTo)} className="block w-full min-w-32 mb-1.5 px-2.5 py-1.5 rounded-lg bg-white/70 border-s-4 border-[#8C5869] text-start">
+                                            <b className="block text-[10px] text-[#8C5869]">{original?.senderId === currentUser.id ? replyWords.you : profiles.find((p) => p.id === original?.senderId)?.firstName}</b>
+                                            <span dir="auto" className="block text-[11px] line-clamp-2 break-words">{quoteText(original)}</span>
+                                          </button>
+                                        );
+                                      })()}
                                       {msg.deleted
                                         ? <span dir="auto" className="italic text-[#493B42]/55">{msg.deletedByAdmin ? t.msgAdminRemoved : t.msgWasDeleted}</span>
                                         : msg.voice ? <VoiceNote message={msg} /> : <span dir="auto">{msg.text}</span>}
@@ -3469,8 +3511,13 @@ export default function App() {
 
                             {menuItem && (
                               <GlassPopup anchorRef={msgMenu.anchor} open onClose={closeMsgMenu} minWidth={210}>
+                                {!menuItem.deleted && (
+                                  <button type="button" className="glass-option" data-reply onClick={() => { startReply(menuItem.id); closeMsgMenu(); }}>
+                                    <span>{replyWords.reply}</span>
+                                  </button>
+                                )}
                                 {canEdit(menuItem) && (
-                                  <button type="button" className="glass-option" data-edit onClick={() => { setEditing(menuItem.id); setChatInput(menuItem.text); closeMsgMenu(); }}>
+                                  <button type="button" className="glass-option" data-edit onClick={() => { setReplying(null); setEditing(menuItem.id); setChatInput(menuItem.text); closeMsgMenu(); }}>
                                     <span>{lang === 'ur' ? 'ترمیم کریں' : lang === 'hi' ? 'संपादित करें' : 'Edit message'}</span>
                                   </button>
                                 )}
@@ -3491,8 +3538,18 @@ export default function App() {
                                 <button type="button" aria-label="Cancel editing" onClick={() => { setEditing(null); setChatInput(''); }} className="font-bold px-2">✕</button>
                               </div>
                             )}
+                            {replying && thread.some((m) => m.id === replying) && (
+                              <div data-replying className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#FFF1F5] border-s-4 border-[#8C5869] text-xs shrink-0">
+                                <div className="flex-1 min-w-0">
+                                  <b className="block text-[10px] text-[#8C5869]">{replyWords.to} {thread.find((m) => m.id === replying).senderId === currentUser.id ? replyWords.you : profiles.find((p) => p.id === thread.find((m) => m.id === replying).senderId)?.firstName}</b>
+                                  <span dir="auto" className="block truncate">{quoteText(thread.find((m) => m.id === replying))}</span>
+                                </div>
+                                <button type="button" aria-label="Cancel reply" onClick={() => setReplying(null)} className="font-bold px-2">✕</button>
+                              </div>
+                            )}
                             <form onSubmit={handleSendChatMessage} className="flex gap-2 shrink-0">
                               <input
+                                ref={chatBox}
                                 type="text"
                                 value={chatInput}
                                 onChange={(e) => setChatInput(e.target.value)}

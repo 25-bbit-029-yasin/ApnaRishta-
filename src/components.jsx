@@ -166,18 +166,23 @@ function BrandEmblem({ t }) {
 export { SearchableSelect, BrandEmblem, GlassPopup, GlassSelect, useStableComponent };
 
 // state kept in localStorage and shared live between open tabs of the site
-export function useSyncedState(key, initial) {
+// shared = false: the list lives only in memory. The live site keeps these on the server, and two accounts
+// (or the admin) open in one browser must not overwrite each other through the browser's storage.
+export function useSyncedState(key, initial, shared = true) {
   const [value, setValue] = useState(() => {
     try {
+      if (!shared) { localStorage.removeItem(key); return initial; }
       const saved = localStorage.getItem(key);
       if (saved) return JSON.parse(saved);
     } catch {}
     return initial;
   });
   useEffect(() => {
+    if (!shared) return;
     try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
   }, [key, value]);
   useEffect(() => {
+    if (!shared) return undefined;
     const onStorage = (e) => {
       if (e.key !== key || !e.newValue) return;
       setValue((prev) => (JSON.stringify(prev) === e.newValue ? prev : JSON.parse(e.newValue)));

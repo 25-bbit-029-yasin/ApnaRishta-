@@ -32,6 +32,8 @@ async function ping(uids, payload = {}, event = 'ping') {
   }
 }
 
+const replyOf = (x) => (ID.test(x.replyTo) ? { replyTo: x.replyTo } : {});
+
 // The short way for chat: everything is checked at once, saved, and pushed straight to the other person.
 async function quickSend(db, uid, x) {
   const [profile, rel, bans, old, mine] = await Promise.all([
@@ -45,7 +47,7 @@ async function quickSend(db, uid, x) {
   const text = str(x.text, 2000).trim();
   const recent = mine.slice(0, 6).reverse().map((m) => m.guardText ?? m.text);
   if (!profile.data || profile.data.status === 'blocked' || !rel || (rel.senderId !== uid && rel.receiverId !== uid) || rel.status !== 'accepted' || bans.includes(uid) || !text || blockedInChat(text, recent)) return false;
-  const message = { id: x.id, interestId: rel.id, senderId: uid, status: 'sent', text, time: str(x.time, 20) };
+  const message = { id: x.id, interestId: rel.id, senderId: uid, status: 'sent', text, time: str(x.time, 20), ...replyOf(x) };
   await save(db, 'msg', message);
   await ping(new Set([rel.senderId === uid ? rel.receiverId : rel.senderId]), { message }, 'msg');
   return true;
@@ -93,7 +95,7 @@ async function memberChanges(db, uid, changes, refused, touched) {
   for (const x of items(changes, 'interests')) {
     const old = await one(db, 'interest', x.id);
     if (old) {
-      if (old.receiverId === uid && ['accepted', 'declined', 'rejected'].includes(x.status)) { await save(db, 'interest', { ...old, status: x.status }); tell(old); }
+      if (old.receiverId === uid && old.status === 'pending' && ['accepted', 'declined', 'rejected'].includes(x.status)) { await save(db, 'interest', { ...old, status: x.status }); tell(old); }
       continue;
     }
     const { data: other } = await db.from('profiles').select('status').eq('id', str(x.receiverId, 80)).maybeSingle();
@@ -135,7 +137,7 @@ async function memberChanges(db, uid, changes, refused, touched) {
     const recent = before.slice(0, 6).reverse().map((m) => m.guardText ?? m.text);
     const text = str(x.text, 2000).trim();
     if (x.senderId !== uid || rel.status !== 'accepted' || banned || !text || blockedInChat(text, recent)) { refused.push('message'); continue; }
-    await save(db, 'msg', { id: x.id, interestId: rel.id, senderId: uid, status: 'sent', text, time: str(x.time, 20) });
+    await save(db, 'msg', { id: x.id, interestId: rel.id, senderId: uid, status: 'sent', text, time: str(x.time, 20), ...replyOf(x) });
     tell(rel);
   }
   for (const x of items(changes, 'notifications')) {
@@ -237,7 +239,9 @@ export default async function handler(req, res) {
     const { data: who } = bearer ? await db.auth.getUser(bearer) : { data: null };
     const uid = who?.user?.id;
     if (!uid) return res.status(401).json({ error: 'Please log in again.' });
-    const { send, ack, view } = req.body || {};
+    const { send, ack, view, as } = req.body || {};
+    // another account signed in on the same browser: never mix the two
+    if (as && as !== uid) return res.status(409).json({ error: 'Another account is signed in.' });
     if (voice) return res.status(200).json((await getVoice(db, String(voice), uid)) || {});
     if (send) return res.status(200).json({ ok: ID.test(send.id) && await quickSend(db, uid, send) });
     if (ack) {
