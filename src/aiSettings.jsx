@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ChatForm } from './chatVoice.jsx';
 import { loadAi, saveAi, tryAi, chatAi, loadModels } from './lib/aiApi.js';
 
 const field = 'w-full px-3.5 py-2.5 rounded-xl bg-[#FFFAFC] border border-[#E8C9D5] text-sm';
@@ -24,13 +25,20 @@ export function AiSettings({ token, notify, activity = [] }) {
     setF({ ...r, key: '' });
     notify('AI settings saved.');
   };
-  const send = async (e) => {
+  const send = (e) => {
     e.preventDefault();
     const text = question.trim();
     if (!text || busy) return;
-    const next = [...history, { role: 'user', text }];
-    setHistory(next);
     setQuestion('');
+    ask({ role: 'user', text });
+  };
+  const sendVoice = ({ data, mime, secs }) => {
+    if (!busy) ask({ role: 'user', text: `🎤 Voice message (${secs}s)`, audio: { data, mime } });
+  };
+  const ask = async (message) => {
+    // only the newest recording is uploaded; older ones stay in the list as a label
+    const next = [...history.map(({ audio, ...m }) => m), message];
+    setHistory(next);
     setBusy(true);
     const r = await chatAi(token, next, activity);
     setBusy(false);
@@ -60,10 +68,10 @@ export function AiSettings({ token, notify, activity = [] }) {
         {history.map((m, i) => <p key={i} dir="auto" className={`max-w-[85%] px-3 py-2 rounded-2xl whitespace-pre-wrap break-words ${m.role === 'user' ? 'ms-auto bg-[#493B42] text-white' : 'bg-[#FFF1F5]'}`}>{m.text}</p>)}
         {busy && <p>Gemini is typing…</p>}
       </div>
-      <form onSubmit={send} className="flex gap-2">
+      <ChatForm lang="ur" onSubmit={send} hasText={Boolean(question.trim())} onSpeech={(said) => setQuestion((v) => (v ? `${v} ${said}` : said))} onVoice={sendVoice}>
         <input dir="auto" aria-label="Message to Gemini" className={field} value={question} onChange={(e) => setQuestion(e.target.value)} />
         <button type="submit" className={btn} disabled={busy}>Send</button>
-      </form>
+      </ChatForm>
     </section>
     <section className="p-6 rounded-3xl bg-white border border-[#E8C9D5] space-y-3 text-sm">
       <h3 className="font-bold">AI (Google Gemini)</h3>

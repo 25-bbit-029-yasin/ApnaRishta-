@@ -1,4 +1,4 @@
-import { useServerSync, socialCall } from './lib/useServerSync.js';
+import { useServerSync } from './lib/useServerSync.js';
 import { accountAction } from './lib/account.js';
 import { word, marriageInfo } from './lib/words.js';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
@@ -28,7 +28,8 @@ import { Photo, useImageGuard } from './photo.jsx';
 import { MyStats } from './myStats.jsx';
 import { playTone, useSoundUnlock } from './lib/sound.js';
 import { recordView } from './lib/views.js';
-import { ChatForm, VoiceNote } from './chatVoice.jsx';
+import { VoiceNote } from './chatVoice.jsx';
+import { useMailLinks } from './lib/mail.js';
 import { AdminStats, FeaturedPanel } from './adminStats.jsx';
 import { AdminChats } from './adminChats.jsx';
 import { AiSettings } from './aiSettings.jsx';
@@ -270,6 +271,7 @@ export default function App() {
 
 
   useImageGuard();
+  useMailLinks(site.email);
 
   // live site: a member opened someone's profile
   useEffect(() => {
@@ -701,23 +703,7 @@ export default function App() {
   const sentAt = (m) => Number(String(m.id).split('-')[1]) || 0;
   const canEdit = (m) => m.senderId === currentUser?.id && !m.deleted && !m.voice && !m.editedByAdmin && Date.now() - sentAt(m) < 24 * 60 * 60 * 1000;
 
-  const sendVoiceMessage = async (interestId, voice) => {
-    if (chatBans.includes(currentUser.id)) return notify(lang === 'ur' ? 'ایڈمن نے آپ کی چیٹ بند کر دی ہے۔' : 'Admin has closed your chat.', 'error');
-    const id = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    if (LOCAL_MODE) {
-      setChatMessages((prev) => [...prev, { id, interestId, senderId: currentUser.id, status: 'sent', text: '', time, voice: { secs: voice.secs, src: `data:${voice.mime};base64,${voice.data}` } }]);
-      return playTone('sent');
-    }
-    try {
-      const result = await socialCall({ voiceSend: { id, interestId, time, ...voice } });
-      if (!result.ok) return notify(result.blocked ? t.chatBlockedWarning : 'Voice message could not be sent.', 'error');
-      setChatMessages((prev) => (prev.some((m) => m.id === id) ? prev : [...prev, result.message]));
-      playTone('sent');
-    } catch {
-      notify('Voice message could not be sent. Check your internet.', 'error');
-    }
-  };
+
   const handleSendChatMessage = async (e) => {
     e.preventDefault();
     if (!chatInput.trim() || !currentUser || !activeChatInterestId) return;
@@ -3505,8 +3491,7 @@ export default function App() {
                                 <button type="button" aria-label="Cancel editing" onClick={() => { setEditing(null); setChatInput(''); }} className="font-bold px-2">✕</button>
                               </div>
                             )}
-                            <ChatForm lang={lang} onSubmit={handleSendChatMessage} hasText={Boolean(chatInput.trim())} editing={Boolean(editing)}
-                              onSpeech={(said) => setChatInput((v) => (v ? `${v} ${said}` : said))} onVoice={(voice) => sendVoiceMessage(activeRel.id, voice)}>
+                            <form onSubmit={handleSendChatMessage} className="flex gap-2 shrink-0">
                               <input
                                 type="text"
                                 value={chatInput}
@@ -3522,7 +3507,7 @@ export default function App() {
                               >
                                 <Send className="w-5 h-5 rtl:-scale-x-100" />
                               </button>
-                            </ChatForm>
+                            </form>
                           </div>
                         );
                       })()}
