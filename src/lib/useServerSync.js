@@ -23,13 +23,17 @@ function put(list, message) {
   const at = list.findIndex((m) => m.id === message.id);
   if (at < 0) return [...list, message];
   const old = list[at];
-  if ((RANK[message.status] || 0) <= (RANK[old.status] || 0) && !(message.deleted && !old.deleted)) return list;
+  const higher = (RANK[message.status] || 0) > (RANK[old.status] || 0);
+  const newer = (message.editedAt || 0) > (old.editedAt || 0);
+  if (!higher && !newer && !(message.deleted && !old.deleted)) return list;
+  const merged = { ...old, ...message, status: higher ? message.status : old.status };
+  if ((old.editedAt || 0) > (message.editedAt || 0) && !merged.deleted) Object.assign(merged, { text: old.text, edited: true, editedAt: old.editedAt });
   const next = [...list];
-  next[at] = { ...old, ...message };
+  next[at] = merged;
   return next;
 }
 
-async function call(body) {
+export async function socialCall(body) {
   const token = (await supabase.auth.getSession()).data.session?.access_token || '';
   const res = await fetch('/api/social', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
   if (!res.ok) throw new Error('not sent');
@@ -149,7 +153,7 @@ export function useServerSync(who, token, lists, onRefused) {
       const before = old.get(m.id);
       if (m.senderId === who && !before && m.status === 'sent') {
         flying.current.add(m.id);
-        call({ send: m }).then((r) => {
+        socialCall({ send: m }).then((r) => {
           if (owner.current !== who) return;
           if (r.ok) return remember(m);
           live.current.messages[1]((list) => list.filter((x) => x.id !== m.id));
@@ -162,7 +166,7 @@ export function useServerSync(who, token, lists, onRefused) {
     for (const [status, list] of Object.entries(acks)) {
       if (!list.length) continue;
       list.forEach((m) => flying.current.add(m.id));
-      call({ ack: { ids: list.map((m) => m.id), status } }).then(() => { if (owner.current === who) list.forEach(remember); })
+      socialCall({ ack: { ids: list.map((m) => m.id), status } }).then(() => { if (owner.current === who) list.forEach(remember); })
         .catch(() => {}).finally(() => list.forEach((m) => flying.current.delete(m.id)));
     }
   }, [messages]);

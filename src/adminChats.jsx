@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { VoiceNote } from './chatVoice.jsx';
 import { visibleTo, adminEdit, adminDelete } from './lib/chatDelete.js';
 
 const card = 'p-4 rounded-3xl bg-white border border-[#E8C9D5]';
@@ -7,7 +8,7 @@ const dark = btn + ' !bg-[#493B42] !text-white';
 const when = (iso) => new Date(iso).toLocaleString();
 
 // Admin page: read and search member chats, edit or delete a message, keep a record of every change
-export function AdminChats({ messages, setMessages, interests, profiles, log, setLog, adminName, notify }) {
+export function AdminChats({ token, messages, setMessages, interests, profiles, log, setLog, adminName, notify }) {
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState(null);
   const [editing, setEditing] = useState(null); // { id, text }
@@ -80,7 +81,10 @@ export function AdminChats({ messages, setMessages, interests, profiles, log, se
                   ) : m.deleted ? (
                     <p className="italic text-[#493B42]/55">{m.deletedByAdmin ? 'Deleted by admin' : 'Deleted for everyone by the member'}</p>
                   ) : (
-                    <p dir="auto" className="break-words whitespace-pre-wrap">{m.text}</p>
+                    <>
+                      {m.voice ? <VoiceNote message={m} token={token} /> : <p dir="auto" className="break-words whitespace-pre-wrap">{m.text}</p>}
+                      {m.originalText && <p dir="auto" className="text-xs text-[#493B42]/60">Before editing: {m.originalText}</p>}
+                    </>
                   )}
                   {m.editedByAdmin && !m.deleted && <p className="text-[11px] font-semibold text-[#8C5869]">Edited by admin</p>}
                   {hiddenBy.length > 0 && <p className="text-[11px] text-[#493B42]/60">Removed from own screen by: {hiddenBy.map(name).join(', ')}</p>}
@@ -98,7 +102,7 @@ export function AdminChats({ messages, setMessages, interests, profiles, log, se
                         </>
                       ) : (
                         <>
-                          <button type="button" className={btn} onClick={() => { setConfirmId(null); setEditing({ id: m.id, text: m.text }); }}>Edit</button>
+                          {!m.voice && <button type="button" className={btn} onClick={() => { setConfirmId(null); setEditing({ id: m.id, text: m.text }); }}>Edit</button>}
                           <button type="button" className={btn + ' !text-[#B3261E]'} onClick={() => { setEditing(null); setConfirmId(m.id); }}>Delete</button>
                         </>
                       )}

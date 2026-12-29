@@ -22,6 +22,7 @@ export async function purgeMember(db, uid) {
   const mine = await list(db, 'interest', (q) => q.or(`data->>senderId.eq.${uid},data->>receiverId.eq.${uid}`));
   for (const i of mine) {
     await db.from('admin_settings').delete().like('id', 's:msg:%').eq('data->>interestId', i.id);
+    await db.from('admin_settings').delete().like('id', 's:voice:%').eq('data->>interestId', i.id);
     await drop(db, 'interest', i.id);
   }
   await drop(db, 'fav', uid);

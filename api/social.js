@@ -4,6 +4,9 @@ import { adminClient, guard } from './_lib/supabase.js';
 import { verifyAdminToken } from './_lib/adminToken.js';
 import { list, one, save, drop } from './_lib/social.js';
 import { blockedInChat } from '../src/lib/chatGuard.js';
+import { AI_DEFAULTS, judgeVoice } from '../src/lib/gemini.js';
+
+const DAY = 24 * 60 * 60 * 1000;
 
 const ID = /^[A-Za-z0-9_-]{3,80}$/;
 const str = (v, max = 300) => String(v ?? '').slice(0, max);
@@ -47,6 +50,39 @@ async function quickSend(db, uid, x) {
   await save(db, 'msg', message);
   await ping(new Set([rel.senderId === uid ? rel.receiverId : rel.senderId]), { message }, 'msg');
   return true;
+}
+
+// Voice messages: the sound is kept in its own row, so the regular check stays small.
+async function sendVoice(db, uid, x) {
+  const interestId = str(x.interestId, 80);
+  const [profile, rel, bans, old] = await Promise.all([
+    db.from('profiles').select('status').eq('id', uid).maybeSingle(), one(db, 'interest', interestId), bansOf(db), one(db, 'msg', x.id),
+  ]);
+  const data = String(x.data || '');
+  const mime = String(x.mime || '').split(';')[0];
+  if (old || !profile.data || profile.data.status === 'blocked' || !rel || (rel.senderId !== uid && rel.receiverId !== uid) || rel.status !== 'accepted' || bans.includes(uid)
+    || !/^audio\/(webm|mp4|ogg|mpeg|aac)$/.test(mime) || !/^[A-Za-z0-9+/=]{100,3000000}$/.test(data)) return { ok: false };
+  // the AI listens for numbers and IDs, when it is switched on in the admin panel
+  const ai = (await db.from('admin_settings').select('data').eq('id', 'ai').maybeSingle()).data?.data;
+  const settings = { ...AI_DEFAULTS, ...ai };
+  settings.key = settings.key || process.env.GEMINI_API_KEY || '';
+  if (await judgeVoice(settings, mime, data)) return { ok: false, blocked: true };
+  const message = { id: x.id, interestId: rel.id, senderId: uid, status: 'sent', text: '', voice: { secs: Math.min(60, Math.max(1, Math.round(Number(x.secs) || 1))) }, time: str(x.time, 20) };
+  await save(db, 'voice', { id: x.id, interestId: rel.id, mime, data });
+  await save(db, 'msg', message);
+  await ping(new Set([rel.senderId === uid ? rel.receiverId : rel.senderId]), { message }, 'msg');
+  return { ok: true, message };
+}
+
+// the sound of one voice message, for the two people in that chat (or the admin)
+async function getVoice(db, id, uid) {
+  const sound = ID.test(id) ? await one(db, 'voice', id) : null;
+  if (!sound) return null;
+  if (uid) {
+    const rel = await one(db, 'interest', sound.interestId);
+    if (!rel || (rel.senderId !== uid && rel.receiverId !== uid)) return null;
+  }
+  return { mime: sound.mime, data: sound.data };
 }
 
 // delivered / seen ticks, told to the sender at once
@@ -100,7 +136,19 @@ async function memberChanges(db, uid, changes, refused, touched) {
       const next = { ...old };
       if (Array.isArray(x.hiddenFor) && x.hiddenFor.includes(uid)) next.hiddenFor = [...new Set([...(old.hiddenFor || []), uid])];
       if (old.senderId !== uid && ['delivered', 'seen'].includes(x.status) && old.status !== 'seen') next.status = x.status;
-      if (old.senderId === uid && x.deleted && !old.deleted) Object.assign(next, { deleted: true, text: '', guardText: old.guardText ?? old.text });
+      if (old.senderId === uid && x.deleted && !old.deleted) {
+        Object.assign(next, { deleted: true, text: '', guardText: old.guardText ?? old.text });
+        if (old.voice) await drop(db, 'voice', old.id);
+      }
+      // the sender may correct their own text for 24 hours; the number rule applies again
+      if (old.senderId === uid && !x.deleted && Number(x.editedAt) > (old.editedAt || 0)) {
+        const others = await list(db, 'msg', (q) => q.eq('data->>interestId', rel.id).eq('data->>senderId', uid));
+        const recent = others.filter((m) => m.id !== old.id).slice(0, 6).reverse().map((m) => m.guardText ?? m.text);
+        const text = str(x.text, 2000).trim();
+        if (!old.deleted && !old.voice && !old.editedByAdmin && !banned && rel.status === 'accepted' && Date.now() - old._at < DAY && text && !blockedInChat(text, recent)) {
+          Object.assign(next, { text, edited: true, editedAt: Number(x.editedAt), originalText: old.originalText ?? old.text });
+        } else refused.push('message');
+      }
       await save(db, 'msg', next);
       tell(rel);
       continue;
@@ -186,7 +234,7 @@ async function adminChanges(db, changes) {
 export default async function handler(req, res) {
   if (!guard(req, res)) return;
   const db = adminClient();
-  const { token, changes, visit } = req.body || {};
+  const { token, changes, visit, voice } = req.body || {};
   try {
     if (visit) {
       if (ID.test(visit)) await recordVisit(db, req, visit);
@@ -196,6 +244,7 @@ export default async function handler(req, res) {
       let session = null;
       try { session = verifyAdminToken(token); } catch {}
       if (!session) return res.status(401).json({ error: 'Admin session expired.' });
+      if (voice) return res.status(200).json((await getVoice(db, String(voice))) || {});
       await adminChanges(db, changes);
       return res.status(200).json({
         interests: strip(await list(db, 'interest')),
@@ -210,7 +259,9 @@ export default async function handler(req, res) {
     const { data: who } = bearer ? await db.auth.getUser(bearer) : { data: null };
     const uid = who?.user?.id;
     if (!uid) return res.status(401).json({ error: 'Please log in again.' });
-    const { send, ack, view } = req.body || {};
+    const { send, ack, view, voiceSend } = req.body || {};
+    if (voice) return res.status(200).json((await getVoice(db, String(voice), uid)) || {});
+    if (voiceSend) return res.status(200).json(ID.test(voiceSend.id) ? await sendVoice(db, uid, voiceSend) : { ok: false });
     if (send) return res.status(200).json({ ok: ID.test(send.id) && await quickSend(db, uid, send) });
     if (ack) {
       if (['delivered', 'seen'].includes(ack.status)) await quickAck(db, uid, (Array.isArray(ack.ids) ? ack.ids : []).filter((v) => ID.test(v)).slice(0, 50), ack.status);

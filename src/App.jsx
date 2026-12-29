@@ -1,4 +1,4 @@
-import { useServerSync } from './lib/useServerSync.js';
+import { useServerSync, socialCall } from './lib/useServerSync.js';
 import { accountAction } from './lib/account.js';
 import { word, marriageInfo } from './lib/words.js';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
@@ -28,6 +28,7 @@ import { Photo, useImageGuard } from './photo.jsx';
 import { MyStats } from './myStats.jsx';
 import { playTone, useSoundUnlock } from './lib/sound.js';
 import { recordView } from './lib/views.js';
+import { ChatForm, VoiceNote } from './chatVoice.jsx';
 import { AdminStats, FeaturedPanel } from './adminStats.jsx';
 import { AdminChats } from './adminChats.jsx';
 import { AiSettings } from './aiSettings.jsx';
@@ -696,6 +697,27 @@ export default function App() {
   };
 
   const sendingRef = useRef(false);
+  const [editing, setEditing] = useState(null); // my own message being corrected
+  const sentAt = (m) => Number(String(m.id).split('-')[1]) || 0;
+  const canEdit = (m) => m.senderId === currentUser?.id && !m.deleted && !m.voice && !m.editedByAdmin && Date.now() - sentAt(m) < 24 * 60 * 60 * 1000;
+
+  const sendVoiceMessage = async (interestId, voice) => {
+    if (chatBans.includes(currentUser.id)) return notify(lang === 'ur' ? 'ایڈمن نے آپ کی چیٹ بند کر دی ہے۔' : 'Admin has closed your chat.', 'error');
+    const id = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (LOCAL_MODE) {
+      setChatMessages((prev) => [...prev, { id, interestId, senderId: currentUser.id, status: 'sent', text: '', time, voice: { secs: voice.secs, src: `data:${voice.mime};base64,${voice.data}` } }]);
+      return playTone('sent');
+    }
+    try {
+      const result = await socialCall({ voiceSend: { id, interestId, time, ...voice } });
+      if (!result.ok) return notify(result.blocked ? t.chatBlockedWarning : 'Voice message could not be sent.', 'error');
+      setChatMessages((prev) => (prev.some((m) => m.id === id) ? prev : [...prev, result.message]));
+      playTone('sent');
+    } catch {
+      notify('Voice message could not be sent. Check your internet.', 'error');
+    }
+  };
   const handleSendChatMessage = async (e) => {
     e.preventDefault();
     if (!chatInput.trim() || !currentUser || !activeChatInterestId) return;
@@ -711,7 +733,8 @@ export default function App() {
     // Enforce Contact & Social Media Privacy Shield unless Direct Contact is unlocked
     if (sendingRef.current) return;
     const draft = chatInput;
-    const recent = chatMessages.filter((m) => m.interestId === activeRel.id && m.senderId === currentUser.id).slice(-6).map((m) => m.guardText ?? m.text);
+    const target = editing && chatMessages.find((m) => m.id === editing && m.interestId === activeRel.id && canEdit(m));
+    const recent = chatMessages.filter((m) => m.interestId === activeRel.id && m.senderId === currentUser.id && m.id !== target?.id).slice(-6).map((m) => m.guardText ?? m.text);
     let blocked = blockedInChat(draft, recent);
     // only doubtful messages wait for the AI; ordinary ones go at once
     if (!blocked && suspicious([...recent.slice(-2), draft].join(' '))) {
@@ -738,7 +761,15 @@ export default function App() {
     }
 
     setChatPrivacyError(false);
-    playTone('sent'); // the sender hears only a faint tick
+    if (target) {
+      const text = draft.trim();
+      if (text !== target.text) setChatMessages((prev) => prev.map((m) => (m.id === target.id ? { ...m, text, edited: true, editedAt: Date.now(), originalText: m.originalText ?? m.text } : m)));
+      setEditing(null);
+      setChatInput('');
+      return;
+    }
+    if (editing) setEditing(null);
+    playTone('sent');
     setChatMessages((prev) => [
       ...prev,
       {
@@ -2967,7 +2998,7 @@ export default function App() {
 
                 {adminTab === 'stories' && <AdminStories site={site} onSave={saveSite} profiles={profiles} onDelete={deleteStoryProfile} notify={notify} />}
                 {adminTab === 'chats' && (
-                  <AdminChats messages={chatMessages} setMessages={setChatMessages} interests={interests} profiles={profiles}
+                  <AdminChats token={adminToken} messages={chatMessages} setMessages={setChatMessages} interests={interests} profiles={profiles}
                     log={chatLog} setLog={setChatLog} adminName={adminName} notify={notify} />
                 )}
                 {adminTab === 'alerts' && (
@@ -3375,7 +3406,7 @@ export default function App() {
                           return (
                             <button
                               key={conn.id}
-                              onClick={() => setActiveChatInterestId(conn.id)}
+                              onClick={() => { setActiveChatInterestId(conn.id); if (editing) { setEditing(null); setChatInput(''); } }}
                               className={`px-3 py-1.5 rounded-xl text-xs font-semibold border shrink-0 ${
                                 activeChatInterestId === conn.id
                                   ? 'bg-[#E8C9D5] border-[#493B42]/30'
@@ -3419,7 +3450,8 @@ export default function App() {
                                     >
                                       {msg.deleted
                                         ? <span dir="auto" className="italic text-[#493B42]/55">{msg.deletedByAdmin ? t.msgAdminRemoved : t.msgWasDeleted}</span>
-                                        : <span dir="auto">{msg.text}</span>}
+                                        : msg.voice ? <VoiceNote message={msg} /> : <span dir="auto">{msg.text}</span>}
+                                      {msg.edited && !msg.deleted && <span data-edited className="ms-1.5 text-[9px] italic text-[#493B42]/55">{lang === 'ur' ? 'ترمیم شدہ' : lang === 'hi' ? 'संपादित' : 'edited'}</span>}
                                       {msg.editedByAdmin && !msg.deleted && <span data-admin-edited className="block mt-1 text-[10px] font-semibold text-[#8C5869]">{t.msgAdminEdited}</span>}
                                       <span dir="ltr" className="float-end ms-2 mt-1.5 inline-flex items-center gap-0.5 text-[9px] text-[#493B42]/55">
                                         {msg.time}
@@ -3451,6 +3483,11 @@ export default function App() {
 
                             {menuItem && (
                               <GlassPopup anchorRef={msgMenu.anchor} open onClose={closeMsgMenu} minWidth={210}>
+                                {canEdit(menuItem) && (
+                                  <button type="button" className="glass-option" data-edit onClick={() => { setEditing(menuItem.id); setChatInput(menuItem.text); closeMsgMenu(); }}>
+                                    <span>{lang === 'ur' ? 'ترمیم کریں' : lang === 'hi' ? 'संपादित करें' : 'Edit message'}</span>
+                                  </button>
+                                )}
                                 <button type="button" className="glass-option" data-delete="me" onClick={() => removeMessage(deleteForMe)}>
                                   <span>{t.deleteForMe}</span>
                                 </button>
@@ -3462,7 +3499,14 @@ export default function App() {
                               </GlassPopup>
                             )}
 
-                            <form onSubmit={handleSendChatMessage} className="flex gap-2 shrink-0">
+                            {editing && thread.some((m) => m.id === editing) && (
+                              <div data-editing className="flex items-center justify-between gap-2 px-4 py-1.5 rounded-xl bg-[#FFF1F5] border border-[#E8C9D5] text-xs shrink-0">
+                                <span>{lang === 'ur' ? 'پیغام میں ترمیم' : lang === 'hi' ? 'संदेश संपादित हो रहा है' : 'Editing message'}</span>
+                                <button type="button" aria-label="Cancel editing" onClick={() => { setEditing(null); setChatInput(''); }} className="font-bold px-2">✕</button>
+                              </div>
+                            )}
+                            <ChatForm lang={lang} onSubmit={handleSendChatMessage} hasText={Boolean(chatInput.trim())} editing={Boolean(editing)}
+                              onSpeech={(said) => setChatInput((v) => (v ? `${v} ${said}` : said))} onVoice={(voice) => sendVoiceMessage(activeRel.id, voice)}>
                               <input
                                 type="text"
                                 value={chatInput}
@@ -3478,7 +3522,7 @@ export default function App() {
                               >
                                 <Send className="w-5 h-5 rtl:-scale-x-100" />
                               </button>
-                            </form>
+                            </ChatForm>
                           </div>
                         );
                       })()}
